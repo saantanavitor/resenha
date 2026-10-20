@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
+<title>Resenha</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="titlebar"><span class="brand">Resenha</span></div>
+
+<div class="app" id="app">
+  <!-- Coluna de grupos -->
+  <nav class="rail" id="rail">
+    <div id="railGrupos"></div>
+    <div class="rail-sep"></div>
+    <button class="rail-btn add" id="btnNovoGrupo" title="Criar ou entrar em um grupo">+</button>
+  </nav>
+
+  <!-- Canais -->
+  <aside class="sidebar">
+    <header class="sidebar-header" id="grupoHeader" title="Clique para copiar o código de convite">
+      <span id="grupoNome">Resenha</span>
+      <span class="convite-chip" id="conviteChip"></span>
+    </header>
+    <div class="canais" id="canais"></div>
+
+    <div class="voz-painel" id="vozPainel" hidden>
+      <div class="voz-info">
+        <div class="voz-status" id="vozStatus">Voz conectada</div>
+        <div class="voz-canal" id="vozCanal"></div>
+      </div>
+      <div class="voz-acoes">
+        <button class="btn-icone" id="btnTransmitir" title="Transmitir tela">
+          <svg viewBox="0 0 24 24"><path d="M3 5h18v11H3z M8 20h8 M12 16v4" /></svg>
+        </button>
+        <button class="btn-icone perigo" id="btnSairVoz" title="Desconectar">
+          <svg viewBox="0 0 24 24"><path d="M4 14c4-4 12-4 16 0l-2 3-3-1v-2c-2-.6-4-.6-6 0v2l-3 1z" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <div class="usuario" id="usuarioPainel">
+      <div class="avatar" id="meuAvatar"></div>
+      <div class="usuario-nome" id="meuNome"></div>
+      <button class="btn-icone" id="btnMudo" title="Silenciar microfone">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0 M12 18v3" /><path class="risco" d="M4 4l16 16" /></svg>
+      </button>
+      <button class="btn-icone" id="btnSurdo" title="Desativar áudio">
+        <svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /><path class="risco" d="M4 4l16 16" /></svg>
+      </button>
+      <button class="btn-icone" id="btnConfig" title="Configurações">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" /></svg>
+      </button>
+    </div>
+  </aside>
+
+  <!-- Conteúdo -->
+  <main class="main">
+    <header class="main-header">
+      <span class="canal-icone" id="canalIcone">#</span>
+      <span class="canal-titulo" id="canalTitulo"></span>
+      <span class="conexao" id="conexao"></span>
+    </header>
+
+    <section class="chat" id="chat" hidden>
+      <div class="mensagens" id="mensagens"></div>
+      <form class="composer" id="composer">
+        <textarea id="entrada" rows="1" maxlength="2000" placeholder="Mensagem"></textarea>
+      </form>
+    </section>
+
+    <section class="palco" id="palco" hidden>
+      <div class="palco-foco" id="palcoFoco" hidden>
+        <video id="videoFoco" autoplay playsinline></video>
+        <div class="foco-barra">
+          <span class="ao-vivo">AO VIVO</span>
+          <span id="focoNome"></span>
+          <span class="espaco"></span>
+          <span id="focoStats" class="stats"></span>
+          <label class="volume">🔊 <input type="range" id="focoVolume" min="0" max="1" step="0.01" value="1"></label>
+          <button class="btn small secundario" id="btnTelaCheia">Tela cheia</button>
+          <button class="btn small perigo" id="btnPararAssistir">Parar de assistir</button>
+        </div>
+      </div>
+      <div class="tiles" id="tiles"></div>
+      <div class="palco-vazio" id="palcoVazio" hidden>
+        <p>Ninguém nesta sala ainda.</p>
+        <button class="btn" id="btnEntrarVoz">Entrar na sala</button>
+      </div>
+    </section>
+
+    <section class="vazio" id="semGrupo" hidden>
+      <h1>Bem-vindo ao Resenha</h1>
+      <p>Crie um grupo para a sua galera ou entre em um com o código de convite.</p>
+      <button class="btn" id="btnComecar">Começar</button>
+    </section>
+  </main>
+
+  <!-- Membros -->
+  <aside class="membros" id="membros"></aside>
+</div>
+
+<!-- Modal: criar / entrar em grupo -->
+<div class="modal" id="modalGrupo" hidden>
+  <div class="modal-caixa">
+    <h2>Criar ou entrar em um grupo</h2>
+    <label for="apelido">Seu apelido</label>
+    <input id="apelido" maxlength="24" autocomplete="off">
+    <div class="abas">
+      <button class="aba ativa" data-aba="entrar">Tenho um convite</button>
+      <button class="aba" data-aba="criar">Criar grupo</button>
+    </div>
+    <div data-painel="entrar">
+      <label for="convite">Código de convite</label>
+      <input id="convite" maxlength="16" autocomplete="off" placeholder="ex.: k7m2xq9p">
+    </div>
+    <div data-painel="criar" hidden>
+      <label for="nomeGrupo">Nome do grupo</label>
+      <input id="nomeGrupo" maxlength="40" autocomplete="off" placeholder="ex.: Os Brabos">
+    </div>
+    <div class="erro" id="grupoErro"></div>
+    <div class="modal-acoes">
+      <button class="btn secundario" id="grupoCancelar">Cancelar</button>
+      <button class="btn" id="grupoOk">Entrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: escolher tela para transmitir -->
+<div class="modal" id="modalFontes" hidden>
+  <div class="modal-caixa larga">
+    <h2>Transmitir</h2>
+    <div class="abas">
+      <button class="aba ativa" data-fonte="janela">Aplicativos</button>
+      <button class="aba" data-fonte="tela">Telas</button>
+    </div>
+    <div class="fontes" id="fontes"></div>
+    <div class="fonte-opcoes">
+      <label class="check"><input type="checkbox" id="fonteAudio" checked> Transmitir o som do PC</label>
+      <select id="fonteQualidade">
+        <option value="720p30">720p · 30 fps</option>
+        <option value="720p60">720p · 60 fps</option>
+        <option value="1080p30">1080p · 30 fps</option>
+        <option value="1080p60">1080p · 60 fps</option>
+      </select>
+    </div>
+    <div class="modal-acoes">
+      <button class="btn secundario" id="fontesCancelar">Cancelar</button>
+      <button class="btn" id="fontesOk" disabled>Ao vivo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: configurações -->
+<div class="modal" id="modalConfig" hidden>
+  <div class="modal-caixa">
+    <h2>Configurações</h2>
+    <label for="cfgMic">Microfone</label>
+    <select id="cfgMic"></select>
+    <label for="cfgSaida">Saída de áudio</label>
+    <select id="cfgSaida"></select>
+    <label class="check"><input type="checkbox" id="cfgRuido" checked> Supressão de ruído</label>
+    <label for="cfgServidor">Servidor</label>
+    <input id="cfgServidor" class="mono">
+    <p class="dica">Só mude se souber o que está fazendo. Vazio = padrão.</p>
+    <div class="modal-acoes">
+      <button class="btn perigo" id="cfgSairGrupo">Sair deste grupo</button>
+      <span class="espaco"></span>
+      <button class="btn" id="cfgFechar">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+<div class="toast atualizacao" id="avisoAtualizacao" hidden>
+  <span id="avisoAtualizacaoTexto"></span>
+  <button class="btn small" id="btnAtualizar">Reiniciar agora</button>
+  <button class="btn small secundario" id="btnAtualizarDepois">Depois</button>
+</div>
+
+<script src="rtc.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

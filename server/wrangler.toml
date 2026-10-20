@@ -1,0 +1,12 @@
+name = "resenha"
+main = "src/index.js"
+compatibility_date = "2026-09-01"
+
+# Cada grupo de amigos é um Durable Object (com SQLite próprio para canais e mensagens).
+[[durable_objects.bindings]]
+name = "GRUPO"
+class_name = "Grupo"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Grupo"]
