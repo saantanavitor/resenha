@@ -12,17 +12,73 @@ const QUALIDADES = {
   '1080p60': { width: 1920, height: 1080, fps: 60, kbps: 7000 },
 };
 
-const LIMIAR_FALA = 0.018; // RMS a partir do qual alguém conta como "falando"
+const LIMIAR_FALA = 0.01; // RMS (~ -40 dB) a partir do qual alguém conta como "falando"
+const dbParaRms = (db) => 10 ** (db / 20);
 
-function restricoesMic(micId, ruido) {
-  return {
+// ── Microfone com supressão de ruído ─────────────────────────────────────────
+// ruido: 'desligada' | 'navegador' (filtro básico do Chromium) | 'rnnoise' | 'gtcrn' (IA)
+// gate: corta o som enquanto o nível fica abaixo de gateDb (você não está falando).
+const PROCESSADORES = {
+  rnnoise: { worklet: 'vendor/ruido/rnnoise-worklet.js', id: '@sapphi-red/web-noise-suppressor/rnnoise', modelo: 'rnnoise_simd.wasm' },
+  gtcrn: { worklet: 'vendor/ruido/gtcrn-worklet.js', id: '@sapphi-red/web-noise-suppressor/gtcrn', modelo: 'gtcrn.wasm' },
+};
+const modelos = new Map(); // nome -> Promise<ArrayBuffer>
+
+function carregarModelo(nome) {
+  if (!modelos.has(nome)) {
+    modelos.set(nome, window.resenha.lerModelo(nome).then((u8) => u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength)));
+  }
+  return modelos.get(nome);
+}
+
+async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -50 } = {}) {
+  const bruto = await navigator.mediaDevices.getUserMedia({
     audio: {
       deviceId: micId ? { exact: micId } : undefined,
       echoCancellation: true,
-      noiseSuppression: ruido !== false,
+      noiseSuppression: ruido === 'navegador',
       autoGainControl: true,
+      channelCount: 1,
     },
-  };
+  });
+  const pararBruto = () => bruto.getTracks().forEach((t) => t.stop());
+  const ia = PROCESSADORES[ruido];
+  if (!ia && !gate) return { stream: bruto, parar: pararBruto };
+
+  const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+  const nos = [];
+  try {
+    let atual = ctx.createMediaStreamSource(bruto);
+    if (ia) {
+      const [, wasm] = await Promise.all([ctx.audioWorklet.addModule(ia.worklet), carregarModelo(ia.modelo)]);
+      const no = new AudioWorkletNode(ctx, ia.id, { processorOptions: { maxChannels: 2, wasmBinary: wasm.slice(0) } });
+      atual.connect(no);
+      atual = no;
+      nos.push(no);
+    }
+    if (gate) {
+      await ctx.audioWorklet.addModule('vendor/ruido/gate-worklet.js');
+      const no = new AudioWorkletNode(ctx, '@sapphi-red/web-noise-suppressor/noise-gate', {
+        processorOptions: { openThreshold: gateDb, closeThreshold: gateDb - 6, holdMs: 350, maxChannels: 2 },
+      });
+      atual.connect(no);
+      atual = no;
+    }
+    const destino = ctx.createMediaStreamDestination();
+    atual.connect(destino);
+    return {
+      stream: destino.stream,
+      parar() {
+        pararBruto();
+        for (const no of nos) no.port.postMessage('destroy');
+        ctx.close().catch(() => {});
+      },
+    };
+  } catch (e) {
+    pararBruto();
+    ctx.close().catch(() => {});
+    throw e;
+  }
 }
 
 // Nível (0..1) de um AnalyserNode, em RMS.
@@ -71,11 +127,11 @@ class Chamada {
 
   // ── Entrar / sair da sala ──────────────────────────────────────────────────
 
-  async entrar(canalId, { micId, ruido }) {
+  async entrar(canalId, opcoesMic) {
     this.canal = canalId;
-    this.micPronto = navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido)).then((stream) => {
-      this.usarMic(stream);
-      return stream;
+    this.micPronto = abrirMic(opcoesMic).then((mic) => {
+      this.usarMic(mic, opcoesMic);
+      return mic.stream;
     });
     try {
       await this.micPronto;
@@ -87,25 +143,28 @@ class Chamada {
     this.iniciarDeteccaoFala();
   }
 
-  usarMic(stream) {
-    this.mic = stream;
+  usarMic(mic, opcoes = {}) {
+    this.micObj = mic;
+    this.mic = mic.stream;
+    // Com o gate ligado, "falando" é o que passa pelo gate; sem ele, o limiar padrão.
+    this.limiarLocal = opcoes.gate ? Math.max(dbParaRms(opcoes.gateDb ?? -50), 0.003) : LIMIAR_FALA;
     this.aplicarMudo();
     this.fonteMic?.disconnect();
-    this.fonteMic = this.analisar(this.eu, stream);
+    this.fonteMic = this.analisar(this.eu, mic.stream);
   }
 
-  // Troca o microfone sem sair da sala.
-  async trocarMic(micId, ruido) {
+  // Troca o microfone (ou a supressão de ruído) sem sair da sala.
+  async trocarMic(opcoesMic) {
     if (!this.canal) return;
-    const novo = await navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido));
-    const faixa = novo.getAudioTracks()[0];
+    const novo = await abrirMic(opcoesMic);
+    const faixa = novo.stream.getAudioTracks()[0];
     for (const { pc } of this.voz.values()) {
       for (const s of pc.getSenders()) if (s.track?.kind === 'audio') await s.replaceTrack(faixa);
     }
-    const antigo = this.mic;
-    this.usarMic(novo);
-    this.micPronto = Promise.resolve(novo);
-    antigo?.getTracks().forEach((t) => t.stop());
+    const antigo = this.micObj;
+    this.usarMic(novo, opcoesMic);
+    this.micPronto = Promise.resolve(novo.stream);
+    antigo?.parar();
   }
 
   sair() {
@@ -113,7 +172,8 @@ class Chamada {
     this.pararTransmissao(false);
     for (const id of [...this.assistindo.keys()]) this.pararDeAssistir(id, false);
     for (const id of [...this.voz.keys()]) this.fecharVoz(id);
-    this.mic?.getTracks().forEach((t) => t.stop());
+    this.micObj?.parar();
+    this.micObj = null;
     this.mic = null;
     this.micPronto = null;
     this.canal = null;
@@ -447,7 +507,8 @@ class Chamada {
         const silenciado = id === this.eu
           ? this.mudo || this.surdo || this.semPermissaoFala
           : this.volumeDe(id).mudo || !this.podeFalar(id);
-        const fala = nivelRms(an, buf) > LIMIAR_FALA && !silenciado;
+        const limiar = id === this.eu ? this.limiarLocal || LIMIAR_FALA : LIMIAR_FALA;
+        const fala = nivelRms(an, buf) > limiar && !silenciado;
         if (fala !== this.falando.has(id)) {
           fala ? this.falando.add(id) : this.falando.delete(id);
           mudou = true;
@@ -499,15 +560,25 @@ const AudioDeApp = {
   },
 };
 
-// Medidor de microfone para a tela de configurações (não entra na call).
+// Teste do microfone nas configurações (não entra na call). Mede o nível do som JÁ
+// processado (o que os outros recebem) e, se pedido, toca de volta para você ouvir.
 class TesteMic {
-  async iniciar(micId, ruido, aoNivel) {
+  async iniciar(opcoesMic, aoNivel, { ouvir = false, saidaId = '' } = {}) {
     this.parar();
-    this.stream = await navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido));
+    const id = (this.geracao = (this.geracao || 0) + 1);
+    const mic = await abrirMic(opcoesMic);
+    if (id !== this.geracao) { mic.parar(); return; } // outro teste começou enquanto abria
+    this.mic = mic;
+    this.stream = mic.stream;
     this.ctx = new AudioContext();
+    const fonte = this.ctx.createMediaStreamSource(mic.stream);
     const an = this.ctx.createAnalyser();
     an.fftSize = 1024;
-    this.ctx.createMediaStreamSource(this.stream).connect(an);
+    fonte.connect(an);
+    if (ouvir) {
+      if (saidaId) await this.ctx.setSinkId?.(saidaId).catch(() => {});
+      fonte.connect(this.ctx.destination);
+    }
     const buf = new Float32Array(1024);
     const tick = () => {
       aoNivel(nivelRms(an, buf));
@@ -517,9 +588,11 @@ class TesteMic {
   }
 
   parar() {
+    this.geracao = (this.geracao || 0) + 1;
     cancelAnimationFrame(this.raf);
-    this.stream?.getTracks().forEach((t) => t.stop());
+    this.mic?.parar();
     this.ctx?.close().catch(() => {});
+    this.mic = null;
     this.stream = null;
     this.ctx = null;
   }

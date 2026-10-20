@@ -58,13 +58,11 @@ function criarJanela() {
 app.whenReady().then(() => {
   const ses = session.defaultSession;
 
-  // Microfone e captura de tela liberados só para a nossa própria interface.
+  // Microfone, captura de tela e tela cheia liberados só para a nossa própria interface.
   const nossa = (wc) => wc && wc.getURL().startsWith('file://');
-  ses.setPermissionRequestHandler((wc, permissao, cb) => {
-    cb(nossa(wc) && ['media', 'display-capture', 'notifications', 'clipboard-sanitized-write'].includes(permissao));
-  });
-  ses.setPermissionCheckHandler((wc, permissao) =>
-    nossa(wc) && ['media', 'display-capture', 'notifications', 'clipboard-sanitized-write'].includes(permissao));
+  const PERMITIDAS = ['media', 'display-capture', 'fullscreen', 'notifications', 'clipboard-sanitized-write'];
+  ses.setPermissionRequestHandler((wc, permissao, cb) => cb(nossa(wc) && PERMITIDAS.includes(permissao)));
+  ses.setPermissionCheckHandler((wc, permissao) => nossa(wc) && PERMITIDAS.includes(permissao));
 
   // getDisplayMedia na interface → usa a fonte escolhida no nosso seletor.
   ses.setDisplayMediaRequestHandler(async (_req, callback) => {
@@ -187,6 +185,13 @@ ipcMain.handle('audio-app-iniciar', (e, hwnd) => {
 
 ipcMain.on('audio-app-parar', pararCapturaApp);
 app.on('will-quit', pararCapturaApp);
+
+// Modelos de supressão de ruído (WebAssembly). O fetch não lê file://, então vêm por aqui.
+const MODELOS = new Set(['rnnoise.wasm', 'rnnoise_simd.wasm', 'gtcrn.wasm']);
+ipcMain.handle('ler-modelo', (_e, nome) => {
+  if (!MODELOS.has(nome)) throw new Error('modelo desconhecido');
+  return fs.promises.readFile(path.join(__dirname, 'renderer', 'vendor', 'ruido', nome));
+});
 
 ipcMain.on('alertar', () => {
   if (janela && !janela.isFocused()) janela.flashFrame(true);

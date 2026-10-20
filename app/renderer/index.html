@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
-  content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
+  content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
 <title>Resenha</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -160,14 +160,30 @@
     <h2>Configurações</h2>
     <label for="cfgMic">Microfone</label>
     <select id="cfgMic"></select>
-    <div class="medidor" title="Fale algo: a barra fica verde quando o Resenha detecta sua voz">
+
+    <label for="cfgRuido">Supressão de ruído</label>
+    <select id="cfgRuido">
+      <option value="rnnoise">Forte — IA (recomendado)</option>
+      <option value="gtcrn">Máxima — IA mais pesada (experimental)</option>
+      <option value="navegador">Leve — filtro básico</option>
+      <option value="desligada">Desligada</option>
+    </select>
+
+    <label class="check"><input type="checkbox" id="cfgGate" checked> Cortar o som quando eu não estiver falando</label>
+    <div class="medidor" title="O que passa da linha amarela é transmitido">
       <div class="medidor-barra" id="medidorBarra"></div>
       <div class="medidor-limiar" id="medidorLimiar"></div>
     </div>
-    <p class="dica" id="medidorDica">Fale algo para testar o microfone.</p>
+    <input type="range" id="cfgSensibilidade" class="sensibilidade" min="-60" max="0" step="1" value="-50"
+      title="Sensibilidade: arraste para a direita para cortar mais barulho de fundo">
+    <p class="dica" id="medidorDica">Fale algo para testar. A barra mostra o que os outros vão ouvir.</p>
+    <div class="linha">
+      <button class="btn small secundario" id="cfgOuvir">🎧 Ouvir meu microfone</button>
+      <span class="dica" style="align-self:center">Use fone para não dar microfonia.</span>
+    </div>
+
     <label for="cfgSaida">Saída de áudio</label>
     <select id="cfgSaida"></select>
-    <label class="check"><input type="checkbox" id="cfgRuido" checked> Supressão de ruído</label>
     <label for="cfgServidor">Servidor</label>
     <input id="cfgServidor" class="mono">
     <p class="dica">Só mude se souber o que está fazendo. Vazio = padrão.</p>

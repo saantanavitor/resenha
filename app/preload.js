@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('resenha', {
   // Define qual tela/janela o próximo getDisplayMedia vai capturar.
   escolherFonte: (id, audio) => ipcRenderer.invoke('escolher-fonte', { id, audio }),
   alertar: () => ipcRenderer.send('alertar'),
+  // Modelo de IA de supressão de ruído (bytes do .wasm)
+  lerModelo: (nome) => ipcRenderer.invoke('ler-modelo', nome),
   abrirLink: (url) => ipcRenderer.send('abrir-link', url),
   // Som de um único aplicativo para a transmissão
   audioApp: {

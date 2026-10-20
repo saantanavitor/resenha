@@ -165,6 +165,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .palco { flex: 1; display: flex; flex-direction: column; min-height: 0; padding: 16px; gap: 12px; background: var(--bg-0); }
 .palco-foco { position: relative; flex: 1; min-height: 0; background: #000; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
 .palco-foco video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+.palco-foco:fullscreen { border-radius: 0; width: 100vw; height: 100vh; }
+.palco-foco:fullscreen .foco-barra { opacity: 0; transition: opacity .2s; }
+.palco-foco:fullscreen:hover .foco-barra { opacity: 1; }
 .foco-barra { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bg-1); font-size: 13px; }
 .foco-barra .espaco { flex: 1; }
 .ao-vivo { font-size: 11px; font-weight: 800; color: #fff; background: var(--vivo); border-radius: 4px; padding: 1px 6px; }
@@ -254,6 +257,10 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 2px var(--acento);
 .medidor-barra { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--texto-3); transition: width .05s linear; }
 .medidor-barra.ativo { background: var(--acento); }
 .medidor-limiar { position: absolute; top: 0; bottom: 0; width: 2px; background: #eab308; }
+.medidor-limiar.desligado { display: none; }
+input.sensibilidade { width: 100%; margin: 4px 0 0; accent-color: #eab308; }
+input.sensibilidade:disabled { opacity: .3; }
+#cfgOuvir.ligado { background: var(--acento); color: #04150a; }
 
 /* Menu de contexto */
 .menu {

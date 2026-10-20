@@ -23,7 +23,9 @@ O app se atualiza sozinho quando sai uma versão nova.
 - **Transmitir** tela ou janela escolhendo de onde vem o som: **só o som de um aplicativo**
   (ex.: só o Valorant, sem o Discord), todo o som do PC (sem o próprio Resenha) ou sem som.
   Quem estiver na sala clica em *Assistir*.
-- **Medidor do microfone** nas Configurações, e troca de microfone sem sair da sala.
+- **Supressão de ruído por IA** (RNNoise ou GTCRN, rodando no seu PC) e **noise gate** com
+  sensibilidade ajustável no medidor do microfone. Dá para ouvir o próprio microfone processado
+  nas Configurações. Troca de microfone sem sair da sala.
 - **Servidor** grátis na Cloudflare (Workers + Durable Objects): guarda grupos, cargos e
   mensagens e apresenta as conexões. Voz e vídeo não passam por ele.
 
@@ -39,6 +41,8 @@ O app se atualiza sozinho quando sai uma versão nova.
   - [native/audio-app.cpp](app/native/audio-app.cpp): ajudante que captura o som de um único app
     (Windows Process Loopback, Windows 10 2004+). Compile com `native\build.cmd` (precisa do
     Visual Studio Build Tools com C++) antes de gerar o instalador.
+  - [renderer/vendor/ruido](app/renderer/vendor/ruido): modelos e worklets de supressão de ruído,
+    copiados de `@sapphi-red/web-noise-suppressor` (MIT) com `npm run vendor`.
   - [config.json](app/config.json): endereço do servidor embutido no app.
 
 ## Publicar o servidor (uma vez)

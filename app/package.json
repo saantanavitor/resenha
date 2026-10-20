@@ -1,15 +1,17 @@
 {
   "name": "resenha",
   "productName": "Resenha",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Voz, chat e transmissão de tela para você e seus amigos.",
   "main": "main.js",
   "private": true,
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win nsis"
+    "dist": "electron-builder --win nsis",
+    "vendor": "node scripts/copiar-ruido.js"
   },
   "devDependencies": {
+    "@sapphi-red/web-noise-suppressor": "0.4.1",
     "electron": "44.5.1",
     "electron-builder": "26.0.12"
   },

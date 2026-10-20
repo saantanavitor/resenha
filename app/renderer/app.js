@@ -349,7 +349,7 @@ async function entrarVoz(conexao, canalId) {
   rtc.setSurdo(surdo);
   render();
   try {
-    await rtc.entrar(canalId, { micId: prefs.get('mic', ''), ruido: prefs.get('ruido', true) });
+    await rtc.entrar(canalId, opcoesMic());
     conexao.enviar({ type: 'voz-estado', mudo, surdo });
     rtc.sincronizar([...conexao.membros.values()]);
   } catch (e) {
@@ -1035,6 +1035,18 @@ $('grupoOk').onclick = async () => {
 
 // ── Configurações (microfone, saída, servidor) ───────────────────────────────
 const testeMic = new TesteMic();
+let ouvindoMic = false;
+
+// Opções do microfone salvas (a 1.1 guardava só "ruido": true/false).
+function opcoesMic() {
+  const antigo = prefs.get('ruido', true);
+  return {
+    micId: prefs.get('mic', ''),
+    ruido: prefs.get('ruidoModo', antigo === false ? 'desligada' : 'rnnoise'),
+    gate: prefs.get('gate', true),
+    gateDb: prefs.get('gateDb', -50),
+  };
+}
 
 function nivelParaPorcento(rms) {
   const db = 20 * Math.log10(Math.max(rms, 1e-6));
@@ -1042,18 +1054,37 @@ function nivelParaPorcento(rms) {
 }
 
 async function iniciarTesteMic() {
-  $('medidorLimiar').style.left = nivelParaPorcento(LIMIAR_FALA) + '%';
-  $('medidorDica').textContent = 'Fale algo para testar o microfone.';
+  const op = opcoesMic();
+  const limiar = op.gate ? 10 ** (op.gateDb / 20) : LIMIAR_FALA;
+  $('medidorLimiar').style.left = nivelParaPorcento(limiar) + '%';
+  $('medidorLimiar').classList.toggle('desligado', !op.gate);
+  $('cfgSensibilidade').disabled = !op.gate;
+  $('medidorDica').textContent = op.ruido === 'gtcrn' || op.ruido === 'rnnoise'
+    ? 'Carregando a supressão de ruído…'
+    : 'Fale algo para testar. A barra mostra o que os outros vão ouvir.';
   try {
-    await testeMic.iniciar(prefs.get('mic', ''), prefs.get('ruido', true), (rms) => {
-      const ativo = rms > LIMIAR_FALA;
+    await testeMic.iniciar(op, (rms) => {
+      const ativo = rms > Math.max(limiar * 0.9, 0.002);
       $('medidorBarra').style.width = nivelParaPorcento(rms) + '%';
       $('medidorBarra').classList.toggle('ativo', ativo);
-      if (ativo) $('medidorDica').textContent = 'Voz detectada ✔ É assim que os outros veem você falando.';
-    });
+      if (ativo) $('medidorDica').textContent = 'Voz detectada ✔ É isso que os outros ouvem.';
+    }, { ouvir: ouvindoMic, saidaId: prefs.get('saida', '') });
+    if (!$('medidorBarra').classList.contains('ativo')) {
+      $('medidorDica').textContent = 'Fale algo para testar. A barra mostra o que os outros vão ouvir.';
+    }
   } catch (e) {
     $('medidorDica').textContent = 'Não foi possível abrir o microfone: ' + e.message;
   }
+}
+
+// Mudanças de microfone/ruído valem na hora: no teste e, se estiver numa sala, na call.
+let timerMic = null;
+function reaplicarMic(espera = 0) {
+  clearTimeout(timerMic);
+  timerMic = setTimeout(() => {
+    iniciarTesteMic();
+    aplicarMicNaChamada();
+  }, espera);
 }
 
 $('btnConfig').onclick = async () => {
@@ -1075,7 +1106,12 @@ $('btnConfig').onclick = async () => {
   };
   preencher($('cfgMic'), 'audioinput', prefs.get('mic', ''));
   preencher($('cfgSaida'), 'audiooutput', prefs.get('saida', ''));
-  $('cfgRuido').checked = prefs.get('ruido', true);
+  const op = opcoesMic();
+  $('cfgRuido').value = op.ruido;
+  $('cfgGate').checked = op.gate;
+  $('cfgSensibilidade').value = op.gateDb;
+  ouvindoMic = false;
+  $('cfgOuvir').classList.remove('ligado');
   $('cfgServidor').value = prefs.get('servidor', '');
   $('cfgServidor').placeholder = config.servidor || '';
   $('cfgSairGrupo').hidden = !conexaoAtiva();
@@ -1086,26 +1122,43 @@ $('btnConfig').onclick = async () => {
 async function aplicarMicNaChamada() {
   if (!chamada) return;
   try {
-    await chamada.rtc.trocarMic(prefs.get('mic', ''), prefs.get('ruido', true));
+    await chamada.rtc.trocarMic(opcoesMic());
   } catch (e) {
     toast('Não foi possível trocar o microfone: ' + e.message, 4000);
   }
 }
 $('cfgMic').onchange = () => {
   prefs.set('mic', $('cfgMic').value);
-  iniciarTesteMic();
-  aplicarMicNaChamada();
+  reaplicarMic();
 };
 $('cfgRuido').onchange = () => {
-  prefs.set('ruido', $('cfgRuido').checked);
+  prefs.set('ruidoModo', $('cfgRuido').value);
+  reaplicarMic();
+};
+$('cfgGate').onchange = () => {
+  prefs.set('gate', $('cfgGate').checked);
+  reaplicarMic();
+};
+$('cfgSensibilidade').oninput = () => {
+  const db = Number($('cfgSensibilidade').value);
+  prefs.set('gateDb', db);
+  $('medidorLimiar').style.left = nivelParaPorcento(10 ** (db / 20)) + '%';
+  reaplicarMic(400); // espera parar de arrastar
+};
+$('cfgOuvir').onclick = () => {
+  ouvindoMic = !ouvindoMic;
+  $('cfgOuvir').classList.toggle('ligado', ouvindoMic);
+  $('cfgOuvir').textContent = ouvindoMic ? '🎧 Parar de ouvir' : '🎧 Ouvir meu microfone';
   iniciarTesteMic();
-  aplicarMicNaChamada();
 };
 $('cfgSaida').onchange = () => {
   prefs.set('saida', $('cfgSaida').value);
   chamada?.rtc.setSaida($('cfgSaida').value);
 };
 function fecharConfig() {
+  clearTimeout(timerMic);
+  ouvindoMic = false;
+  $('cfgOuvir').textContent = '🎧 Ouvir meu microfone';
   testeMic.parar();
   $('modalConfig').hidden = true;
 }
