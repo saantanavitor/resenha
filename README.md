@@ -14,20 +14,31 @@ entra no grupo uma vez com o código de convite e pronto.
 
 O app se atualiza sozinho quando sai uma versão nova.
 
-- **Grupos** com canais de texto e salas de voz (o criador do grupo apaga canais com o botão direito).
+- **Grupos** com canais de texto e salas de voz.
+- **Cargos e permissões**: cargos com cor e hierarquia; permissões para gerenciar grupo, canais
+  e cargos, expulsar, apagar mensagens, enviar mensagens, falar e transmitir. **Canais privados**
+  só para alguns cargos. Clique no nome do grupo → *Configurações do grupo*.
 - **Voz** direto entre os PCs, com mudo, ensurdecer e o indicador de quem está falando.
-- **Transmitir** tela ou janela com o som do PC. As vozes do próprio Resenha ficam de fora,
-  então ninguém se ouve com eco. Quem estiver na sala clica em *Assistir*.
-- **Servidor** grátis na Cloudflare (Workers + Durable Objects): guarda grupos e mensagens e
-  apresenta as conexões. Voz e vídeo não passam por ele.
+  Clique com o botão direito em alguém para mudar o **volume só para você** (0–200%) ou silenciar.
+- **Transmitir** tela ou janela escolhendo de onde vem o som: **só o som de um aplicativo**
+  (ex.: só o Valorant, sem o Discord), todo o som do PC (sem o próprio Resenha) ou sem som.
+  Quem estiver na sala clica em *Assistir*.
+- **Medidor do microfone** nas Configurações, e troca de microfone sem sair da sala.
+- **Servidor** grátis na Cloudflare (Workers + Durable Objects): guarda grupos, cargos e
+  mensagens e apresenta as conexões. Voz e vídeo não passam por ele.
 
 ## Estrutura
 
-- `server/`: servidor (Cloudflare Worker). Código em [server/src/index.js](server/src/index.js).
+- `server/`: servidor (Cloudflare Worker). Código em [server/src/index.js](server/src/index.js);
+  regras de permissão em [server/src/permissoes.js](server/src/permissoes.js).
 - `app/`: app desktop (Electron).
-  - [main.js](app/main.js): janela, seletor de tela, permissões.
+  - [main.js](app/main.js): janela, seletor de tela, permissões do sistema, captura de som de app.
   - [renderer/app.js](app/renderer/app.js): interface.
-  - [renderer/rtc.js](app/renderer/rtc.js): voz e transmissão (WebRTC).
+  - [renderer/rtc.js](app/renderer/rtc.js): voz, mixer de volume e transmissão (WebRTC).
+  - [renderer/permissoes.js](app/renderer/permissoes.js): cópia das regras de permissão (manter igual à do servidor).
+  - [native/audio-app.cpp](app/native/audio-app.cpp): ajudante que captura o som de um único app
+    (Windows Process Loopback, Windows 10 2004+). Compile com `native\build.cmd` (precisa do
+    Visual Studio Build Tools com C++) antes de gerar o instalador.
   - [config.json](app/config.json): endereço do servidor embutido no app.
 
 ## Publicar o servidor (uma vez)
@@ -47,7 +58,7 @@ Opcional, para amigos atrás de CGNAT que não conseguem conectar: crie uma chav
 
 ## Gerar o instalador
 
-Em `app/`: `npm run dist` → `dist/Resenha-Setup.exe` (+ `latest.yml` e `.blockmap`).
+Em `app/`: `native\build.cmd` e depois `npm run dist` → `dist/Resenha-Setup.exe` (+ `latest.yml` e `.blockmap`).
 
 ## Lançar uma versão nova (atualiza o app de todo mundo)
 
@@ -66,6 +77,7 @@ copie o projeto para uma pasta sem acento antes de rodar o build.
 
 - Servidor: em `server/`, `npx wrangler dev` (com `"servidor": "http://127.0.0.1:8787"` no config.json).
 - Dois clientes no mesmo PC: `npx electron . --perfil=1` e `npx electron . --perfil=2`.
+- Para o app usar o servidor local sem mexer no config.json: `set RESENHA_SERVIDOR=http://127.0.0.1:8787`.
 
 ## Limites do plano grátis
 

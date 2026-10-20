@@ -1,7 +1,8 @@
 // Voz e transmissão de tela, direto entre os PCs (WebRTC).
 //
 // Voz: cada par de pessoas na sala tem uma conexão só de áudio. Quem tem o menor id
-// inicia a conexão, o que evita os dois "ligarem" ao mesmo tempo.
+// inicia a conexão, o que evita os dois "ligarem" ao mesmo tempo. As vozes recebidas
+// passam por um mixer (WebAudio) com um volume por pessoa, que pode ir até 200%.
 // Tela: quem transmite abre uma conexão separada para cada pessoa que clica em "Assistir".
 
 const QUALIDADES = {
@@ -13,31 +14,58 @@ const QUALIDADES = {
 
 const LIMIAR_FALA = 0.018; // RMS a partir do qual alguém conta como "falando"
 
+function restricoesMic(micId, ruido) {
+  return {
+    audio: {
+      deviceId: micId ? { exact: micId } : undefined,
+      echoCancellation: true,
+      noiseSuppression: ruido !== false,
+      autoGainControl: true,
+    },
+  };
+}
+
+// Nível (0..1) de um AnalyserNode, em RMS.
+function nivelRms(an, buf) {
+  an.getFloatTimeDomainData(buf);
+  let soma = 0;
+  for (let i = 0; i < buf.length; i++) soma += buf[i] * buf[i];
+  return Math.sqrt(soma / buf.length);
+}
+
 class Chamada {
-  constructor({ enviar, eu, iceServers, aoMudar }) {
+  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar }) {
     this.enviar = enviar; // (msg) => void, via WebSocket do grupo
     this.eu = eu;
     this.iceServers = iceServers;
     this.aoMudar = aoMudar || (() => {});
+    this.volumeDe = volumeDe || (() => ({ vol: 1, mudo: false })); // volume local de cada pessoa
+    this.podeFalar = podeFalar || (() => true); // quem não pode falar não é tocado
 
     this.canal = null;
     this.mic = null;
     this.micPronto = null;
     this.mudo = false;
     this.surdo = false;
-    this.saidaId = '';
+    this.semPermissaoFala = false;
 
-    this.voz = new Map(); // membroId -> { pc, audio, stream }
+    // Mixer de saída: cada voz -> ganho próprio -> mestre (ensurdecer) -> alto-falante
+    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    this.mestre = this.ctx.createGain();
+    this.mestre.connect(this.ctx.destination);
+
+    this.voz = new Map(); // membroId -> { pc, audio, stream, fonte, ganho }
     this.membrosNaSala = new Set();
 
     this.tela = null; // MediaStream da minha transmissão
+    this.audioApp = null; // captura de áudio de um aplicativo (quando usada)
     this.qualidade = QUALIDADES['720p60'];
     this.espectadores = new Map(); // membroId -> RTCPeerConnection (eu transmitindo)
     this.assistindo = new Map(); // membroId -> { pc, stream }
 
     this.falando = new Set();
     this.analisadores = new Map(); // membroId -> AnalyserNode
-    this.audioCtx = null;
+    this.fonteMic = null;
     this.timerFala = null;
   }
 
@@ -45,21 +73,10 @@ class Chamada {
 
   async entrar(canalId, { micId, ruido }) {
     this.canal = canalId;
-    this.micPronto = navigator.mediaDevices
-      .getUserMedia({
-        audio: {
-          deviceId: micId ? { exact: micId } : undefined,
-          echoCancellation: true,
-          noiseSuppression: ruido !== false,
-          autoGainControl: true,
-        },
-      })
-      .then((stream) => {
-        this.mic = stream;
-        this.aplicarMudo();
-        this.analisar(this.eu, stream);
-        return stream;
-      });
+    this.micPronto = navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido)).then((stream) => {
+      this.usarMic(stream);
+      return stream;
+    });
     try {
       await this.micPronto;
     } catch (e) {
@@ -68,6 +85,27 @@ class Chamada {
     }
     this.enviar({ type: 'voz-entrar', canal: canalId });
     this.iniciarDeteccaoFala();
+  }
+
+  usarMic(stream) {
+    this.mic = stream;
+    this.aplicarMudo();
+    this.fonteMic?.disconnect();
+    this.fonteMic = this.analisar(this.eu, stream);
+  }
+
+  // Troca o microfone sem sair da sala.
+  async trocarMic(micId, ruido) {
+    if (!this.canal) return;
+    const novo = await navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido));
+    const faixa = novo.getAudioTracks()[0];
+    for (const { pc } of this.voz.values()) {
+      for (const s of pc.getSenders()) if (s.track?.kind === 'audio') await s.replaceTrack(faixa);
+    }
+    const antigo = this.mic;
+    this.usarMic(novo);
+    this.micPronto = Promise.resolve(novo);
+    antigo?.getTracks().forEach((t) => t.stop());
   }
 
   sair() {
@@ -83,11 +121,12 @@ class Chamada {
     clearInterval(this.timerFala);
     this.analisadores.clear();
     this.falando.clear();
+    this.ctx.close().catch(() => {});
     this.enviar({ type: 'voz-sair' });
     this.aoMudar();
   }
 
-  // Chamado sempre que a lista de membros/estados muda.
+  // Chamado sempre que a lista de membros/estados/cargos muda.
   sincronizar(membros) {
     if (!this.canal) return;
     const eu = membros.find((m) => m.id === this.eu);
@@ -101,6 +140,11 @@ class Chamada {
       if (!naSala.has(id) || !m.stream) this.pararDeAssistir(id, false);
     }
     for (const id of [...this.espectadores.keys()]) if (!naSala.has(id)) this.fecharEspectador(id);
+    for (const id of this.voz.keys()) this.aplicarVolume(id);
+
+    // Sem permissão de falar: o próprio microfone fica fechado.
+    this.semPermissaoFala = !this.podeFalar(this.eu);
+    this.aplicarMudo();
 
     if (!confirmado) return;
     for (const id of naSala) {
@@ -116,12 +160,14 @@ class Chamada {
 
   criarVoz(id) {
     const pc = this.novaPc();
+    // O Chromium só entrega o áudio remoto ao WebAudio se o stream estiver num elemento
+    // de mídia; ele fica mudo e o som real sai pelo mixer.
     const audio = new Audio();
-    audio.autoplay = true;
-    audio.muted = this.surdo;
-    if (this.saidaId && audio.setSinkId) audio.setSinkId(this.saidaId).catch(() => {});
-    const entrada = { pc, audio, stream: null };
+    audio.muted = true;
+    const entrada = { pc, audio, stream: null, fonte: null, ganho: this.ctx.createGain() };
+    entrada.ganho.connect(this.mestre);
     this.voz.set(id, entrada);
+    this.aplicarVolume(id);
 
     pc.onicecandidate = (e) => {
       if (e.candidate) this.enviar({ type: 'sinal', para: id, dados: { k: 'voz', cand: e.candidate } });
@@ -130,7 +176,9 @@ class Chamada {
       entrada.stream = e.streams[0] || new MediaStream([e.track]);
       audio.srcObject = entrada.stream;
       audio.play().catch(() => {});
-      this.analisar(id, entrada.stream);
+      entrada.fonte?.disconnect();
+      entrada.fonte = this.analisar(id, entrada.stream);
+      entrada.fonte.connect(entrada.ganho);
     };
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed' && this.voz.get(id)?.pc === pc) {
@@ -155,9 +203,20 @@ class Chamada {
     if (!v) return;
     v.pc.close();
     v.audio.srcObject = null;
+    v.fonte?.disconnect();
+    v.ganho.disconnect();
     this.voz.delete(id);
     this.analisadores.delete(id);
     this.falando.delete(id);
+  }
+
+  // Volume local (só para mim) de uma pessoa: 0 a 2 (= 200%).
+  aplicarVolume(id) {
+    const v = this.voz.get(id);
+    if (!v) return;
+    const { vol, mudo } = this.volumeDe(id);
+    const alvo = mudo || !this.podeFalar(id) ? 0 : Math.max(0, Math.min(2, vol));
+    v.ganho.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
   }
 
   // ── Sinalização ────────────────────────────────────────────────────────────
@@ -209,42 +268,54 @@ class Chamada {
 
   setSurdo(v) {
     this.surdo = v;
-    for (const { audio } of this.voz.values()) audio.muted = v;
+    this.mestre.gain.setTargetAtTime(v ? 0 : 1, this.ctx.currentTime, 0.02);
     this.aplicarMudo();
   }
 
   aplicarMudo() {
-    const fechado = this.mudo || this.surdo;
+    const fechado = this.mudo || this.surdo || this.semPermissaoFala;
     this.mic?.getAudioTracks().forEach((t) => (t.enabled = !fechado));
   }
 
   setSaida(id) {
-    this.saidaId = id || '';
-    for (const { audio } of this.voz.values()) audio.setSinkId?.(this.saidaId).catch(() => {});
+    this.ctx.setSinkId?.(id || '').catch(() => {});
   }
 
   // ── Transmitir tela ────────────────────────────────────────────────────────
 
-  async transmitir(fonteId, comAudio, qualidade) {
+  // som: { modo: 'nenhum' | 'sistema' | 'app', hwnd }
+  async transmitir(fonteId, som, qualidade) {
     if (!this.canal) throw new Error('Entre em uma sala de voz para transmitir.');
     this.pararTransmissao(false);
     this.qualidade = QUALIDADES[qualidade] || QUALIDADES['720p60'];
     const { width, height, fps } = this.qualidade;
 
-    await window.resenha.escolherFonte(fonteId, comAudio);
+    const sistema = som.modo === 'sistema';
+    await window.resenha.escolherFonte(fonteId, sistema);
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps, max: fps } },
-      audio: comAudio
+      audio: sistema
         ? {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
-            // Não captura o próprio Resenha: os amigos não ouvem as próprias vozes de volta.
+            // Todo o som do PC menos o próprio Resenha (os amigos não se ouvem de volta).
             restrictOwnAudio: true,
             suppressLocalAudioPlayback: false,
           }
         : false,
     });
+
+    if (som.modo === 'app') {
+      try {
+        this.audioApp = await AudioDeApp.iniciar(som.hwnd);
+        stream.addTrack(this.audioApp.faixa);
+      } catch (e) {
+        stream.getTracks().forEach((t) => t.stop());
+        throw e;
+      }
+    }
+
     const video = stream.getVideoTracks()[0];
     video.contentHint = 'motion';
     video.addEventListener('ended', () => this.pararTransmissao());
@@ -258,6 +329,8 @@ class Chamada {
     if (!this.tela) return;
     this.tela.getTracks().forEach((t) => t.stop());
     this.tela = null;
+    this.audioApp?.parar();
+    this.audioApp = null;
     for (const id of [...this.espectadores.keys()]) this.fecharEspectador(id);
     if (avisar) this.enviar({ type: 'stream', ativo: false });
     this.aoMudar();
@@ -355,14 +428,14 @@ class Chamada {
 
   // ── Quem está falando ──────────────────────────────────────────────────────
 
+  // Liga um stream a um analisador e devolve o nó de origem (para o mixer reaproveitar).
   analisar(id, stream) {
-    if (!stream.getAudioTracks().length) return;
-    this.audioCtx ||= new AudioContext();
-    const fonte = this.audioCtx.createMediaStreamSource(stream);
-    const an = this.audioCtx.createAnalyser();
+    const fonte = this.ctx.createMediaStreamSource(stream);
+    const an = this.ctx.createAnalyser();
     an.fftSize = 512;
     fonte.connect(an);
     this.analisadores.set(id, an);
+    return fonte;
   }
 
   iniciarDeteccaoFala() {
@@ -371,10 +444,10 @@ class Chamada {
     this.timerFala = setInterval(() => {
       let mudou = false;
       for (const [id, an] of this.analisadores) {
-        an.getFloatTimeDomainData(buf);
-        let soma = 0;
-        for (let i = 0; i < buf.length; i++) soma += buf[i] * buf[i];
-        const fala = Math.sqrt(soma / buf.length) > LIMIAR_FALA && !(id === this.eu && (this.mudo || this.surdo));
+        const silenciado = id === this.eu
+          ? this.mudo || this.surdo || this.semPermissaoFala
+          : this.volumeDe(id).mudo || !this.podeFalar(id);
+        const fala = nivelRms(an, buf) > LIMIAR_FALA && !silenciado;
         if (fala !== this.falando.has(id)) {
           fala ? this.falando.add(id) : this.falando.delete(id);
           mudou = true;
@@ -402,6 +475,56 @@ class Chamada {
   }
 }
 
+// ── Áudio de um único aplicativo ─────────────────────────────────────────────
+// O processo principal roda um ajudante nativo (Windows Process Loopback) que captura
+// só o som do app escolhido e manda PCM 16-bit estéreo 48 kHz; aqui ele vira uma faixa.
+const AudioDeApp = {
+  async iniciar(hwnd) {
+    const r = await window.resenha.audioApp.iniciar(hwnd);
+    if (!r.ok) throw new Error(r.erro || 'Não foi possível capturar o som do aplicativo.');
+    const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
+    await ctx.audioWorklet.addModule('pcm-worklet.js');
+    const no = new AudioWorkletNode(ctx, 'pcm-player', { outputChannelCount: [2] });
+    const destino = ctx.createMediaStreamDestination();
+    no.connect(destino);
+    const parar = window.resenha.audioApp.aoDados((dados) => no.port.postMessage(dados, [dados.buffer]));
+    return {
+      faixa: destino.stream.getAudioTracks()[0],
+      parar() {
+        parar();
+        window.resenha.audioApp.parar();
+        ctx.close().catch(() => {});
+      },
+    };
+  },
+};
+
+// Medidor de microfone para a tela de configurações (não entra na call).
+class TesteMic {
+  async iniciar(micId, ruido, aoNivel) {
+    this.parar();
+    this.stream = await navigator.mediaDevices.getUserMedia(restricoesMic(micId, ruido));
+    this.ctx = new AudioContext();
+    const an = this.ctx.createAnalyser();
+    an.fftSize = 1024;
+    this.ctx.createMediaStreamSource(this.stream).connect(an);
+    const buf = new Float32Array(1024);
+    const tick = () => {
+      aoNivel(nivelRms(an, buf));
+      this.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  }
+
+  parar() {
+    cancelAnimationFrame(this.raf);
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.ctx?.close().catch(() => {});
+    this.stream = null;
+    this.ctx = null;
+  }
+}
+
 function preferirCodec(transceiver, mime) {
   const caps = RTCRtpSender.getCapabilities?.('video');
   if (!caps) return;
@@ -412,3 +535,5 @@ function preferirCodec(transceiver, mime) {
 }
 
 window.Chamada = Chamada;
+window.TesteMic = TesteMic;
+window.LIMIAR_FALA = LIMIAR_FALA;

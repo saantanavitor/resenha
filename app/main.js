@@ -1,7 +1,9 @@
 // Processo principal do Resenha: janela, seletor de tela e permissões.
 const { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
+const { spawn } = require('child_process');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 // Para testar dois clientes no mesmo PC: electron . --perfil=2
@@ -38,6 +40,7 @@ function criarJanela() {
       sandbox: true,
       nodeIntegration: false,
       backgroundThrottling: false, // mantém voz e transmissão fluidas com a janela minimizada
+      autoplayPolicy: 'no-user-gesture-required', // o áudio da call toca sem precisar clicar antes
     },
   });
 
@@ -108,7 +111,12 @@ app.on('second-instance', () => {
 
 app.on('window-all-closed', () => app.quit());
 
-ipcMain.handle('config', () => ({ ...lerConfig(), versao: app.getVersion(), perfil: perfil || null }));
+ipcMain.handle('config', () => {
+  const cfg = lerConfig();
+  // Para testes: RESENHA_SERVIDOR=http://127.0.0.1:8787 aponta para o servidor local.
+  if (process.env.RESENHA_SERVIDOR) cfg.servidor = process.env.RESENHA_SERVIDOR;
+  return { ...cfg, versao: app.getVersion(), perfil: perfil || null };
+});
 
 ipcMain.handle('fontes', async () => {
   const fontes = await desktopCapturer.getSources({
@@ -130,6 +138,55 @@ ipcMain.handle('fontes', async () => {
 ipcMain.handle('escolher-fonte', (_e, escolha) => {
   fonteEscolhida = escolha && typeof escolha.id === 'string' ? { id: escolha.id, audio: !!escolha.audio } : null;
 });
+
+// ── Som de um único aplicativo (ajudante nativo, Windows 10 2004+) ───────────
+const AJUDANTE_AUDIO = app.isPackaged
+  ? path.join(process.resourcesPath, 'audio-app.exe')
+  : path.join(__dirname, 'native', 'bin', 'audio-app.exe');
+let capturaApp = null;
+
+function audioDeAppDisponivel() {
+  const build = Number(os.release().split('.')[2] || 0);
+  return process.platform === 'win32' && build >= 19041 && fs.existsSync(AJUDANTE_AUDIO);
+}
+
+function pararCapturaApp() {
+  if (!capturaApp) return;
+  const p = capturaApp;
+  capturaApp = null;
+  p.kill();
+}
+
+ipcMain.handle('audio-app-disponivel', () => audioDeAppDisponivel());
+
+ipcMain.handle('audio-app-iniciar', (e, hwnd) => {
+  pararCapturaApp();
+  if (!audioDeAppDisponivel()) return { ok: false, erro: 'Captura do som de um app precisa do Windows 10 (2004) ou mais novo.' };
+  if (!/^\d+$/.test(String(hwnd))) return { ok: false, erro: 'Janela inválida.' };
+  return new Promise((resolve) => {
+    const proc = spawn(AJUDANTE_AUDIO, ['--hwnd', String(hwnd)], { windowsHide: true });
+    capturaApp = proc;
+    let respondeu = false;
+    const responder = (r) => { if (!respondeu) { respondeu = true; resolve(r); } };
+    proc.stderr.on('data', (d) => {
+      const texto = String(d);
+      if (texto.includes('ok')) responder({ ok: true });
+      else if (texto.includes('erro')) responder({ ok: false, erro: 'Não deu para capturar o som desse app (' + texto.trim() + ').' });
+    });
+    proc.stdout.on('data', (dados) => {
+      if (capturaApp === proc && !e.sender.isDestroyed()) e.sender.send('audio-app-dados', dados);
+    });
+    proc.on('error', (err) => responder({ ok: false, erro: err.message }));
+    proc.on('exit', () => {
+      if (capturaApp === proc) capturaApp = null;
+      responder({ ok: false, erro: 'O capturador de áudio fechou.' });
+    });
+    setTimeout(() => responder({ ok: false, erro: 'O capturador de áudio não respondeu.' }), 5000);
+  });
+});
+
+ipcMain.on('audio-app-parar', pararCapturaApp);
+app.on('will-quit', pararCapturaApp);
 
 ipcMain.on('alertar', () => {
   if (janela && !janela.isFocused()) janela.flashFrame(true);

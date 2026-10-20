@@ -9,6 +9,17 @@ contextBridge.exposeInMainWorld('resenha', {
   escolherFonte: (id, audio) => ipcRenderer.invoke('escolher-fonte', { id, audio }),
   alertar: () => ipcRenderer.send('alertar'),
   abrirLink: (url) => ipcRenderer.send('abrir-link', url),
+  // Som de um único aplicativo para a transmissão
+  audioApp: {
+    disponivel: () => ipcRenderer.invoke('audio-app-disponivel'),
+    iniciar: (hwnd) => ipcRenderer.invoke('audio-app-iniciar', hwnd),
+    parar: () => ipcRenderer.send('audio-app-parar'),
+    aoDados: (cb) => {
+      const ouvinte = (_e, dados) => cb(dados);
+      ipcRenderer.on('audio-app-dados', ouvinte);
+      return () => ipcRenderer.removeListener('audio-app-dados', ouvinte);
+    },
+  },
   // Atualização automática
   aoAtualizar: (cb) => ipcRenderer.on('atualizacao-pronta', (_e, versao) => cb(versao)),
   instalarAtualizacao: () => ipcRenderer.send('instalar-atualizacao'),

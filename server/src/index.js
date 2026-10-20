@@ -1,12 +1,14 @@
 // Servidor do Resenha (Cloudflare Workers + Durable Objects, plano grátis).
 //
-// O servidor guarda grupos, canais e mensagens, e faz a "apresentação" das conexões
-// WebRTC (sinalização). Voz e vídeo NÃO passam por aqui: vão direto entre os PCs.
+// O servidor guarda grupos, cargos, canais e mensagens, e faz a "apresentação" das
+// conexões WebRTC (sinalização). Voz e vídeo NÃO passam por aqui: vão direto entre os PCs.
 
 import { DurableObject } from 'cloudflare:workers';
+import { P, TODAS, PADRAO_TODOS, ID_TODOS, permissoes, tem, posicaoMaxima, podeVerCanal } from './permissoes.js';
 
 const MAX_MEMBROS = 50;
 const MAX_CANAIS = 30;
+const MAX_CARGOS = 25;
 const MAX_TEXTO = 2000;
 const MENSAGENS_POR_CANAL = 5000;
 const CORES = ['#f47b67', '#f8a532', '#48b784', '#45a6d8', '#9b84ec', '#e776b5', '#e8c547', '#5ec4c4'];
@@ -29,6 +31,10 @@ async function sha256(texto) {
 
 function limpar(texto, max) {
   return String(texto ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, max);
+}
+
+function corValida(cor) {
+  return /^#[0-9a-f]{6}$/i.test(String(cor)) ? String(cor).toLowerCase() : null;
 }
 
 const CORS = {
@@ -119,7 +125,16 @@ export class Grupo extends DurableObject {
       CREATE TABLE IF NOT EXISTS canais (id TEXT PRIMARY KEY, nome TEXT, tipo TEXT, ordem INTEGER);
       CREATE TABLE IF NOT EXISTS mensagens (id INTEGER PRIMARY KEY AUTOINCREMENT, canal TEXT, autor TEXT, texto TEXT, ts INTEGER);
       CREATE INDEX IF NOT EXISTS mensagens_canal ON mensagens (canal, id);
+      CREATE TABLE IF NOT EXISTS cargos (id TEXT PRIMARY KEY, nome TEXT, cor TEXT, perms INTEGER, posicao INTEGER);
+      CREATE TABLE IF NOT EXISTS membro_cargos (membro TEXT, cargo TEXT, PRIMARY KEY (membro, cargo));
     `);
+    // Grupos criados antes dos cargos: adiciona as colunas de canal privado.
+    for (const col of ['privado INTEGER DEFAULT 0', "cargos TEXT DEFAULT '[]'"]) {
+      try { this.sql.exec(`ALTER TABLE canais ADD COLUMN ${col}`); } catch {}
+    }
+    if (!this.sql.exec('SELECT 1 FROM cargos WHERE id = ?', ID_TODOS).toArray().length) {
+      this.sql.exec('INSERT INTO cargos VALUES (?, ?, ?, ?, ?)', ID_TODOS, '@todos', null, PADRAO_TODOS, 0);
+    }
     // Responde "ping" sem acordar o objeto (economiza a cota grátis).
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
@@ -134,7 +149,8 @@ export class Grupo extends DurableObject {
     if (this.meta('nome')) return { erro: 'existe' };
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?), (?, ?)', 'nome', nomeGrupo, 'convite', convite);
     const canais = [['geral', 'texto'], ['jogos', 'texto'], ['Sala 1', 'voz'], ['Sala 2', 'voz']];
-    canais.forEach(([n, t], i) => this.sql.exec('INSERT INTO canais VALUES (?, ?, ?, ?)', aleatorio(10), n, t, i));
+    canais.forEach(([n, t], i) =>
+      this.sql.exec('INSERT INTO canais (id, nome, tipo, ordem) VALUES (?, ?, ?, ?)', aleatorio(10), n, t, i));
     const r = await this.novoMembro(nome);
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?)', 'dono', r.membro.id);
     return { convite, nomeGrupo, ...r };
@@ -179,12 +195,14 @@ export class Grupo extends DurableObject {
     this.ctx.acceptWebSocket(servidor, [membroId]);
     servidor.serializeAttachment({ membro: membroId, voz: null, mudo: false, surdo: false, stream: false });
 
+    const estado = this.estado();
     servidor.send(JSON.stringify({
       type: 'init',
       eu: membroId,
-      grupo: { nome: this.meta('nome'), convite: this.meta('convite'), dono: this.meta('dono') },
+      grupo: this.grupoPublico(),
+      cargos: estado.cargos,
       membros: this.todosMembros(),
-      canais: this.listarCanais(),
+      canais: this.canaisVisiveis(estado, membroId),
       iceServers: await iceServers(this.env),
     }));
     this.broadcastEstado(membroId);
@@ -196,12 +214,17 @@ export class Grupo extends DurableObject {
     try { msg = JSON.parse(raw); } catch { return; }
     const att = ws.deserializeAttachment();
     const eu = att.membro;
+    const estado = this.estado();
+    const pode = (perm) => tem(estado, eu, perm);
+    const negar = (texto) => ws.send(JSON.stringify({ type: 'erro', mensagem: texto }));
 
     switch (msg.type) {
+      // ── Chat ──
       case 'msg': {
         const canal = this.canal(msg.canal);
         const texto = String(msg.texto ?? '').trim().slice(0, MAX_TEXTO);
-        if (!canal || canal.tipo !== 'texto' || !texto) return;
+        if (!canal || canal.tipo !== 'texto' || !texto || !podeVerCanal(estado, eu, canal)) return;
+        if (!pode(P.ENVIAR_MENSAGENS)) return negar('Você não tem permissão para enviar mensagens.');
         const ts = Date.now();
         const { id } = this.sql
           .exec('INSERT INTO mensagens (canal, autor, texto, ts) VALUES (?, ?, ?, ?) RETURNING id', canal.id, eu, texto, ts)
@@ -209,24 +232,37 @@ export class Grupo extends DurableObject {
         if (id % 100 === 0) {
           this.sql.exec('DELETE FROM mensagens WHERE canal = ? AND id <= ?', canal.id, id - MENSAGENS_POR_CANAL);
         }
-        this.broadcast({ type: 'msg', msg: { id, canal: canal.id, autor: eu, texto, ts } });
+        this.broadcastCanal(estado, canal, { type: 'msg', msg: { id, canal: canal.id, autor: eu, texto, ts } });
+        return;
+      }
+
+      case 'msg-apagar': {
+        const m = this.sql.exec('SELECT id, canal, autor FROM mensagens WHERE id = ?', Number(msg.id)).toArray()[0];
+        const canal = m && this.canal(m.canal);
+        if (!canal || !podeVerCanal(estado, eu, canal)) return;
+        if (m.autor !== eu && !pode(P.APAGAR_MENSAGENS)) return negar('Você não pode apagar mensagens dos outros.');
+        this.sql.exec('DELETE FROM mensagens WHERE id = ?', m.id);
+        this.broadcastCanal(estado, canal, { type: 'msg-apagada', id: m.id, canal: canal.id });
         return;
       }
 
       case 'historico': {
+        const canal = this.canal(msg.canal);
+        if (!canal || !podeVerCanal(estado, eu, canal)) return;
         const antes = Number(msg.antes) || Number.MAX_SAFE_INTEGER;
         const msgs = this.sql
           .exec('SELECT id, canal, autor, texto, ts FROM mensagens WHERE canal = ? AND id < ? ORDER BY id DESC LIMIT 50',
-            String(msg.canal), antes)
+            canal.id, antes)
           .toArray()
           .reverse();
-        ws.send(JSON.stringify({ type: 'historico', canal: msg.canal, msgs, fim: msgs.length < 50 }));
+        ws.send(JSON.stringify({ type: 'historico', canal: canal.id, msgs, fim: msgs.length < 50 }));
         return;
       }
 
+      // ── Voz ──
       case 'voz-entrar': {
         const canal = this.canal(msg.canal);
-        if (!canal || canal.tipo !== 'voz') return;
+        if (!canal || canal.tipo !== 'voz' || !podeVerCanal(estado, eu, canal)) return;
         Object.assign(att, { voz: canal.id, stream: false });
         break;
       }
@@ -242,6 +278,7 @@ export class Grupo extends DurableObject {
 
       case 'stream':
         if (!att.voz) return;
+        if (msg.ativo && !pode(P.TRANSMITIR)) return negar('Você não tem permissão para transmitir.');
         att.stream = !!msg.ativo;
         break;
 
@@ -253,31 +290,140 @@ export class Grupo extends DurableObject {
         return;
       }
 
+      // ── Canais ──
       case 'canal-criar': {
+        if (!pode(P.GERENCIAR_CANAIS)) return negar('Você não tem permissão para criar canais.');
         const nome = limpar(msg.nome, 30);
         const tipo = msg.tipo === 'voz' ? 'voz' : 'texto';
         const total = this.sql.exec('SELECT COUNT(*) AS n FROM canais').one().n;
         if (!nome || total >= MAX_CANAIS) return;
-        this.sql.exec('INSERT INTO canais VALUES (?, ?, ?, ?)', aleatorio(10), nome, tipo, total);
-        this.broadcast({ type: 'canais', canais: this.listarCanais() });
+        this.sql.exec('INSERT INTO canais (id, nome, tipo, ordem) VALUES (?, ?, ?, ?)', aleatorio(10), nome, tipo, total);
+        this.enviarCanais();
+        return;
+      }
+
+      case 'canal-editar': {
+        if (!pode(P.GERENCIAR_CANAIS)) return negar('Você não tem permissão para editar canais.');
+        const canal = this.canal(msg.canal);
+        if (!canal) return;
+        const nome = limpar(msg.nome, 30) || canal.nome;
+        const privado = msg.privado == null ? canal.privado : !!msg.privado;
+        const validos = new Set(estado.cargos.map((c) => c.id));
+        const cargos = Array.isArray(msg.cargos) ? msg.cargos.filter((c) => validos.has(c) && c !== ID_TODOS) : canal.cargos;
+        this.sql.exec('UPDATE canais SET nome = ?, privado = ?, cargos = ? WHERE id = ?',
+          nome, privado ? 1 : 0, JSON.stringify(cargos), canal.id);
+        this.aposMudancaDeAcesso();
         return;
       }
 
       case 'canal-apagar': {
-        if (eu !== this.meta('dono')) return;
+        if (!pode(P.GERENCIAR_CANAIS)) return negar('Você não tem permissão para apagar canais.');
         const canal = this.canal(msg.canal);
         if (!canal) return;
         this.sql.exec('DELETE FROM canais WHERE id = ?', canal.id);
         this.sql.exec('DELETE FROM mensagens WHERE canal = ?', canal.id);
-        for (const s of this.ctx.getWebSockets()) {
-          const a = s.deserializeAttachment();
-          if (a.voz === canal.id) {
-            Object.assign(a, { voz: null, stream: false });
-            s.serializeAttachment(a);
-          }
+        this.aposMudancaDeAcesso();
+        return;
+      }
+
+      // ── Cargos ──
+      case 'cargo-criar': {
+        if (!pode(P.GERENCIAR_CARGOS)) return negar('Você não tem permissão para gerenciar cargos.');
+        if (estado.cargos.length >= MAX_CARGOS) return negar('Limite de cargos atingido.');
+        const nome = limpar(msg.nome, 30) || 'novo cargo';
+        // Novo cargo entra logo acima do @todos (abaixo de todos os outros).
+        this.sql.exec('UPDATE cargos SET posicao = posicao + 1 WHERE posicao >= 1');
+        this.sql.exec('INSERT INTO cargos VALUES (?, ?, ?, ?, ?)', aleatorio(10), nome, '#99aab5', 0, 1);
+        this.enviarCargos();
+        return;
+      }
+
+      case 'cargo-editar': {
+        const cargo = estado.cargos.find((c) => c.id === msg.cargo);
+        if (!cargo) return;
+        if (!this.podeGerenciarCargo(estado, eu, cargo)) return negar('Você só pode editar cargos abaixo do seu.');
+        const nome = cargo.id === ID_TODOS ? cargo.nome : (limpar(msg.nome, 30) || cargo.nome);
+        const cor = cargo.id === ID_TODOS ? null : (msg.cor === undefined ? cargo.cor : corValida(msg.cor));
+        let perms = cargo.perms;
+        if (Number.isInteger(msg.perms)) {
+          // Ninguém dá (ou tira) uma permissão que não tem.
+          const minhas = permissoes(estado, eu);
+          perms = (msg.perms & minhas & TODAS) | (cargo.perms & ~minhas);
         }
-        this.broadcast({ type: 'canais', canais: this.listarCanais() });
-        for (const m of this.todosMembros()) this.broadcastEstado(m.id);
+        this.sql.exec('UPDATE cargos SET nome = ?, cor = ?, perms = ? WHERE id = ?', nome, cor, perms, cargo.id);
+        this.aposMudancaDeAcesso();
+        return;
+      }
+
+      case 'cargo-mover': {
+        const cargo = estado.cargos.find((c) => c.id === msg.cargo);
+        if (!cargo || cargo.id === ID_TODOS) return;
+        const ordenados = estado.cargos.filter((c) => c.id !== ID_TODOS).sort((a, b) => a.posicao - b.posicao);
+        const i = ordenados.indexOf(cargo);
+        const outro = ordenados[msg.direcao === 'cima' ? i + 1 : i - 1];
+        if (!outro) return;
+        if (!this.podeGerenciarCargo(estado, eu, cargo) || !this.podeGerenciarCargo(estado, eu, outro)) {
+          return negar('Você só pode mover cargos abaixo do seu.');
+        }
+        this.sql.exec('UPDATE cargos SET posicao = ? WHERE id = ?', outro.posicao, cargo.id);
+        this.sql.exec('UPDATE cargos SET posicao = ? WHERE id = ?', cargo.posicao, outro.id);
+        this.aposMudancaDeAcesso();
+        return;
+      }
+
+      case 'cargo-apagar': {
+        const cargo = estado.cargos.find((c) => c.id === msg.cargo);
+        if (!cargo || cargo.id === ID_TODOS) return;
+        if (!this.podeGerenciarCargo(estado, eu, cargo)) return negar('Você só pode apagar cargos abaixo do seu.');
+        this.sql.exec('DELETE FROM cargos WHERE id = ?', cargo.id);
+        this.sql.exec('DELETE FROM membro_cargos WHERE cargo = ?', cargo.id);
+        this.sql.exec('UPDATE cargos SET posicao = posicao - 1 WHERE posicao > ?', cargo.posicao);
+        this.aposMudancaDeAcesso();
+        return;
+      }
+
+      case 'membro-cargos': {
+        const alvo = String(msg.membro);
+        if (!estado.membros.has(alvo) || !Array.isArray(msg.cargos)) return;
+        if (!pode(P.GERENCIAR_CARGOS)) return negar('Você não tem permissão para gerenciar cargos.');
+        const minhaPos = posicaoMaxima(estado, eu);
+        if (alvo !== eu && posicaoMaxima(estado, alvo) >= minhaPos) {
+          return negar('Você só pode mudar cargos de quem está abaixo de você.');
+        }
+        const atuais = new Set(estado.membros.get(alvo).cargos);
+        const novos = new Set(msg.cargos.map(String));
+        for (const c of estado.cargos) {
+          if (c.id === ID_TODOS || atuais.has(c.id) === novos.has(c.id)) continue;
+          if (c.posicao >= minhaPos) continue; // não mexe em cargo igual/acima do seu
+          if (novos.has(c.id)) this.sql.exec('INSERT OR IGNORE INTO membro_cargos VALUES (?, ?)', alvo, c.id);
+          else this.sql.exec('DELETE FROM membro_cargos WHERE membro = ? AND cargo = ?', alvo, c.id);
+        }
+        this.aposMudancaDeAcesso();
+        return;
+      }
+
+      case 'expulsar': {
+        const alvo = String(msg.membro);
+        if (!estado.membros.has(alvo) || alvo === eu || alvo === estado.dono) return;
+        if (!pode(P.EXPULSAR)) return negar('Você não tem permissão para expulsar.');
+        if (posicaoMaxima(estado, alvo) >= posicaoMaxima(estado, eu)) {
+          return negar('Você só pode expulsar quem está abaixo de você.');
+        }
+        this.sql.exec('DELETE FROM membros WHERE id = ?', alvo);
+        this.sql.exec('DELETE FROM membro_cargos WHERE membro = ?', alvo);
+        for (const s of this.ctx.getWebSockets(alvo)) {
+          try { s.close(4002, 'Expulso do grupo'); } catch {}
+        }
+        this.broadcast({ type: 'membro-saiu', id: alvo });
+        return;
+      }
+
+      case 'grupo-editar': {
+        if (!pode(P.GERENCIAR_GRUPO)) return negar('Você não tem permissão para editar o grupo.');
+        const nome = limpar(msg.nome, 40);
+        if (!nome) return;
+        this.sql.exec('UPDATE meta SET v = ? WHERE k = ?', nome, 'nome');
+        this.broadcast({ type: 'grupo', grupo: this.grupoPublico() });
         return;
       }
 
@@ -299,14 +445,73 @@ export class Grupo extends DurableObject {
     await this.webSocketClose(ws);
   }
 
+  // ── Permissões e estado ────────────────────────────────────────────────────
+
+  estado() {
+    const cargos = this.sql.exec('SELECT id, nome, cor, perms, posicao FROM cargos ORDER BY posicao DESC').toArray();
+    const membros = new Map(this.sql.exec('SELECT id FROM membros').toArray().map((m) => [m.id, { cargos: [] }]));
+    for (const { membro, cargo } of this.sql.exec('SELECT membro, cargo FROM membro_cargos').toArray()) {
+      membros.get(membro)?.cargos.push(cargo);
+    }
+    return { dono: this.meta('dono'), cargos, membros };
+  }
+
+  podeGerenciarCargo(estado, eu, cargo) {
+    return tem(estado, eu, P.GERENCIAR_CARGOS) && cargo.posicao < posicaoMaxima(estado, eu);
+  }
+
+  // Depois de mudar cargos/canais: reenvia tudo e tira de salas/transmissões quem perdeu acesso.
+  aposMudancaDeAcesso() {
+    const estado = this.estado();
+    const canais = new Map(this.listarCanais().map((c) => [c.id, c]));
+    for (const s of this.ctx.getWebSockets()) {
+      const a = s.deserializeAttachment();
+      let mudou = false;
+      if (a.voz && (!canais.has(a.voz) || !podeVerCanal(estado, a.membro, canais.get(a.voz)))) {
+        Object.assign(a, { voz: null, stream: false });
+        mudou = true;
+      }
+      if (a.stream && !tem(estado, a.membro, P.TRANSMITIR)) {
+        a.stream = false;
+        mudou = true;
+      }
+      if (mudou) s.serializeAttachment(a);
+    }
+    this.enviarCargos(estado);
+    this.enviarCanais(estado);
+    for (const m of this.todosMembros()) this.broadcast({ type: 'membro', membro: m });
+  }
+
+  enviarCargos(estado = this.estado()) {
+    this.broadcast({ type: 'cargos', cargos: estado.cargos });
+  }
+
+  enviarCanais(estado = this.estado()) {
+    for (const s of this.ctx.getWebSockets()) {
+      const { membro } = s.deserializeAttachment();
+      try { s.send(JSON.stringify({ type: 'canais', canais: this.canaisVisiveis(estado, membro) })); } catch {}
+    }
+  }
+
   // ── Auxiliares ─────────────────────────────────────────────────────────────
 
+  grupoPublico() {
+    return { nome: this.meta('nome'), convite: this.meta('convite'), dono: this.meta('dono') };
+  }
+
   canal(id) {
-    return this.sql.exec('SELECT id, nome, tipo FROM canais WHERE id = ?', String(id)).toArray()[0];
+    return this.listarCanais().find((c) => c.id === String(id));
   }
 
   listarCanais() {
-    return this.sql.exec('SELECT id, nome, tipo FROM canais ORDER BY ordem, rowid').toArray();
+    return this.sql
+      .exec('SELECT id, nome, tipo, privado, cargos FROM canais ORDER BY ordem, rowid')
+      .toArray()
+      .map((c) => ({ ...c, privado: !!c.privado, cargos: JSON.parse(c.cargos || '[]') }));
+  }
+
+  canaisVisiveis(estado, membroId) {
+    return this.listarCanais().filter((c) => podeVerCanal(estado, membroId, c));
   }
 
   estadoDe(membroId, ignorar) {
@@ -316,21 +521,35 @@ export class Grupo extends DurableObject {
     return { online: true, voz, mudo, surdo, stream };
   }
 
+  cargosDe(membroId) {
+    return this.sql.exec('SELECT cargo FROM membro_cargos WHERE membro = ?', membroId).toArray().map((r) => r.cargo);
+  }
+
   membroPublico(id, ignorar) {
     const m = this.sql.exec('SELECT id, nome, cor FROM membros WHERE id = ?', id).toArray()[0];
-    return m ? { ...m, ...this.estadoDe(id, ignorar) } : null;
+    return m ? { ...m, cargos: this.cargosDe(id), ...this.estadoDe(id, ignorar) } : null;
   }
 
   todosMembros() {
     return this.sql
       .exec('SELECT id, nome, cor FROM membros ORDER BY criado')
       .toArray()
-      .map((m) => ({ ...m, ...this.estadoDe(m.id) }));
+      .map((m) => ({ ...m, cargos: this.cargosDe(m.id), ...this.estadoDe(m.id) }));
   }
 
   broadcastEstado(membroId, ignorar) {
     const membro = this.membroPublico(membroId, ignorar);
     if (membro) this.broadcast({ type: 'membro', membro }, ignorar);
+  }
+
+  // Mensagens de um canal só vão para quem pode ver o canal.
+  broadcastCanal(estado, canal, msg) {
+    const texto = JSON.stringify(msg);
+    for (const ws of this.ctx.getWebSockets()) {
+      const { membro } = ws.deserializeAttachment();
+      if (!podeVerCanal(estado, membro, canal)) continue;
+      try { ws.send(texto); } catch {}
+    }
   }
 
   broadcast(msg, ignorar) {

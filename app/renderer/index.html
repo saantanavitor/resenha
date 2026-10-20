@@ -138,7 +138,8 @@
     </div>
     <div class="fontes" id="fontes"></div>
     <div class="fonte-opcoes">
-      <label class="check"><input type="checkbox" id="fonteAudio" checked> Transmitir o som do PC</label>
+      <label for="fonteSom" class="inline">Som</label>
+      <select id="fonteSom"></select>
       <select id="fonteQualidade">
         <option value="720p30">720p · 30 fps</option>
         <option value="720p60">720p · 60 fps</option>
@@ -159,6 +160,11 @@
     <h2>Configurações</h2>
     <label for="cfgMic">Microfone</label>
     <select id="cfgMic"></select>
+    <div class="medidor" title="Fale algo: a barra fica verde quando o Resenha detecta sua voz">
+      <div class="medidor-barra" id="medidorBarra"></div>
+      <div class="medidor-limiar" id="medidorLimiar"></div>
+    </div>
+    <p class="dica" id="medidorDica">Fale algo para testar o microfone.</p>
     <label for="cfgSaida">Saída de áudio</label>
     <select id="cfgSaida"></select>
     <label class="check"><input type="checkbox" id="cfgRuido" checked> Supressão de ruído</label>
@@ -173,6 +179,63 @@
   </div>
 </div>
 
+<!-- Modal: configurações do grupo -->
+<div class="modal" id="modalGrupoCfg" hidden>
+  <div class="modal-caixa larga grupo-cfg">
+    <h2>Configurações do grupo</h2>
+    <div class="abas">
+      <button class="aba ativa" data-gaba="geral">Geral</button>
+      <button class="aba" data-gaba="cargos">Cargos</button>
+      <button class="aba" data-gaba="membros">Membros</button>
+    </div>
+
+    <div data-gpainel="geral">
+      <label for="gcNome">Nome do grupo</label>
+      <div class="linha"><input id="gcNome" maxlength="40"><button class="btn" id="gcNomeSalvar">Salvar</button></div>
+      <label>Código de convite</label>
+      <div class="linha"><input id="gcConvite" class="mono" readonly><button class="btn secundario" id="gcConviteCopiar">Copiar</button></div>
+    </div>
+
+    <div data-gpainel="cargos" hidden>
+      <div class="cargos-layout">
+        <div class="cargos-lista">
+          <div id="gcCargos"></div>
+          <button class="btn secundario small" id="gcNovoCargo">+ Novo cargo</button>
+          <p class="dica">Cargos no topo têm mais autoridade. Você só mexe nos que estão abaixo do seu.</p>
+        </div>
+        <div class="cargo-editor" id="gcEditor"></div>
+      </div>
+    </div>
+
+    <div data-gpainel="membros" hidden>
+      <div class="membros-cfg" id="gcMembros"></div>
+    </div>
+
+    <div class="modal-acoes"><button class="btn" id="gcFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: editar canal -->
+<div class="modal" id="modalCanal" hidden>
+  <div class="modal-caixa">
+    <h2>Editar canal</h2>
+    <label for="ecNome">Nome</label>
+    <input id="ecNome" maxlength="30">
+    <label class="check"><input type="checkbox" id="ecPrivado"> Canal privado</label>
+    <p class="dica">Só os cargos marcados (e administradores) veem e entram.</p>
+    <div class="cargos-check" id="ecCargos"></div>
+    <div class="modal-acoes">
+      <button class="btn perigo" id="ecApagar">Apagar canal</button>
+      <span class="espaco"></span>
+      <button class="btn secundario" id="ecCancelar">Cancelar</button>
+      <button class="btn" id="ecSalvar">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Menu de contexto (clique direito) -->
+<div class="menu" id="menu" hidden></div>
+
 <div class="toast" id="toast" hidden></div>
 <div class="toast atualizacao" id="avisoAtualizacao" hidden>
   <span id="avisoAtualizacaoTexto"></span>
@@ -180,6 +243,7 @@
   <button class="btn small secundario" id="btnAtualizarDepois">Depois</button>
 </div>
 
+<script src="permissoes.js"></script>
 <script src="rtc.js"></script>
 <script src="app.js"></script>
 </body>
