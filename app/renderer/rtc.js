@@ -14,6 +14,7 @@ const QUALIDADES = {
 
 const LIMIAR_FALA = 0.01; // RMS (~ -40 dB) a partir do qual alguém conta como "falando"
 const dbParaRms = (db) => 10 ** (db / 20);
+const ESPERA_CONEXAO = 10000; // ms tentando antes de avisar "sem conexão com fulano"
 
 // ── Microfone com supressão de ruído ─────────────────────────────────────────
 // ruido: 'desligada' | 'navegador' (filtro básico do Chromium) | 'rnnoise' | 'gtcrn' (IA)
@@ -90,7 +91,8 @@ function nivelRms(an, buf) {
 }
 
 class Chamada {
-  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar }) {
+  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar, semP2P }) {
+    this.semP2P = !!semP2P;
     this.enviar = enviar; // (msg) => void, via WebSocket do grupo
     this.eu = eu;
     this.iceServers = iceServers;
@@ -106,7 +108,8 @@ class Chamada {
     this.semPermissaoFala = false;
 
     // Mixer de saída: cada voz -> ganho próprio -> mestre (ensurdecer) -> alto-falante
-    this.ctx = new AudioContext({ latencyHint: 'interactive' });
+    // 48 kHz fixo: é a taxa do Opus e do player da voz retransmitida pelo servidor.
+    this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
     this.mestre = this.ctx.createGain();
     this.mestre.connect(this.ctx.destination);
 
@@ -141,6 +144,8 @@ class Chamada {
     }
     this.enviar({ type: 'voz-entrar', canal: canalId });
     this.iniciarDeteccaoFala();
+    clearInterval(this.timerRelay);
+    this.timerRelay = setInterval(() => this.atualizarRelay(), 1000);
   }
 
   usarMic(mic, opcoes = {}) {
@@ -151,6 +156,7 @@ class Chamada {
     this.aplicarMudo();
     this.fonteMic?.disconnect();
     this.fonteMic = this.analisar(this.eu, mic.stream);
+    this.relay?.usarMic(mic.stream);
   }
 
   // Troca o microfone (ou a supressão de ruído) sem sair da sala.
@@ -172,6 +178,9 @@ class Chamada {
     this.pararTransmissao(false);
     for (const id of [...this.assistindo.keys()]) this.pararDeAssistir(id, false);
     for (const id of [...this.voz.keys()]) this.fecharVoz(id);
+    this.relay?.parar();
+    this.relay = null;
+    clearInterval(this.timerRelay);
     this.micObj?.parar();
     this.micObj = null;
     this.mic = null;
@@ -194,7 +203,8 @@ class Chamada {
     const naSala = new Set(membros.filter((m) => m.id !== this.eu && m.online && m.voz === this.canal).map((m) => m.id));
     this.membrosNaSala = naSala;
 
-    for (const id of [...this.voz.keys()]) if (!naSala.has(id)) this.fecharVoz(id);
+    for (const id of [...this.voz.keys()]) if (!naSala.has(id)) this.fecharVoz(id, true);
+    for (const id of [...(this.tentandoDesde?.keys() || [])]) if (!naSala.has(id)) this.tentandoDesde.delete(id);
     for (const id of [...this.assistindo.keys()]) {
       const m = membros.find((x) => x.id === id);
       if (!naSala.has(id) || !m.stream) this.pararDeAssistir(id, false);
@@ -207,7 +217,12 @@ class Chamada {
     this.aplicarMudo();
 
     if (!confirmado) return;
+    this.tentandoDesde ||= new Map();
     for (const id of naSala) {
+      if (!this.tentandoDesde.has(id) && this.voz.get(id)?.pc.connectionState !== 'connected') {
+        this.tentandoDesde.set(id, Date.now());
+        setTimeout(() => this.aoMudar(), ESPERA_CONEXAO + 100);
+      }
       if (!this.voz.has(id) && this.eu < id) this.ligarVoz(id);
     }
   }
@@ -215,6 +230,7 @@ class Chamada {
   // ── Voz ────────────────────────────────────────────────────────────────────
 
   novaPc() {
+    if (this.semP2P) return new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'relay' }); // teste: nunca conecta
     return new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle' });
   }
 
@@ -227,6 +243,10 @@ class Chamada {
     const entrada = { pc, audio, stream: null, fonte: null, ganho: this.ctx.createGain() };
     entrada.ganho.connect(this.mestre);
     this.voz.set(id, entrada);
+    // Desde quando tentamos falar com essa pessoa (sobrevive às novas tentativas após falha).
+    this.tentandoDesde ||= new Map();
+    if (!this.tentandoDesde.has(id)) this.tentandoDesde.set(id, Date.now());
+    setTimeout(() => this.aoMudar(), ESPERA_CONEXAO + 100);
     this.aplicarVolume(id);
 
     pc.onicecandidate = (e) => {
@@ -241,6 +261,7 @@ class Chamada {
       entrada.fonte.connect(entrada.ganho);
     };
     pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') this.tentandoDesde.delete(id);
       if (pc.connectionState === 'failed' && this.voz.get(id)?.pc === pc) {
         this.fecharVoz(id);
         if (this.eu < id && this.membrosNaSala.has(id)) setTimeout(() => this.ligarVoz(id), 1000);
@@ -258,7 +279,29 @@ class Chamada {
     this.enviar({ type: 'sinal', para: id, dados: { k: 'voz', sdp: pc.localDescription } });
   }
 
-  fecharVoz(id) {
+  // Pessoas da sala com quem a voz não conectou depois de ESPERA_CONEXAO.
+  semConexao() {
+    const agora = Date.now();
+    return [...this.membrosNaSala].filter((id) => {
+      const v = this.voz.get(id);
+      if (v?.pc.connectionState === 'connected') return false;
+      const desde = this.tentandoDesde?.get(id);
+      return desde != null && agora - desde > ESPERA_CONEXAO;
+    });
+  }
+
+  // Ainda nos primeiros segundos, tentando conectar com alguém?
+  conectandoAinda() {
+    const agora = Date.now();
+    return [...this.membrosNaSala].some((id) => {
+      if (this.voz.get(id)?.pc.connectionState === 'connected') return false;
+      const desde = this.tentandoDesde?.get(id);
+      return desde == null || agora - desde <= ESPERA_CONEXAO;
+    });
+  }
+
+  fecharVoz(id, saiu = false) {
+    if (saiu) this.tentandoDesde?.delete(id);
     const v = this.voz.get(id);
     if (!v) return;
     v.pc.close();
@@ -272,11 +315,38 @@ class Chamada {
 
   // Volume local (só para mim) de uma pessoa: 0 a 2 (= 200%).
   aplicarVolume(id) {
-    const v = this.voz.get(id);
-    if (!v) return;
     const { vol, mudo } = this.volumeDe(id);
     const alvo = mudo || !this.podeFalar(id) ? 0 : Math.max(0, Math.min(2, vol));
-    v.ganho.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
+    this.voz.get(id)?.ganho.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
+    this.relay?.ganhos.get(id)?.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
+  }
+
+  // ── Voz pelo servidor (quando a conexão direta falha) ─────────────────────
+
+  // A cada segundo: quem está sem conexão direta passa a receber minha voz pelo
+  // servidor; quem conectou direto sai do relay.
+  atualizarRelay() {
+    if (!this.canal || !this.mic) return;
+    const sem = new Set(this.semConexao());
+    if (sem.size && !this.relay) this.relay = new RelayVoz(this);
+    if (!this.relay) return;
+    const antes = [...this.relay.destinos].sort().join();
+    for (const id of sem) this.relay.destinos.add(id);
+    for (const id of [...this.relay.destinos]) if (!sem.has(id)) this.relay.destinos.delete(id);
+    this.relay.atualizar();
+    if ([...this.relay.destinos].sort().join() !== antes) this.aoMudar();
+  }
+
+  receberRelay(de, d) {
+    if (!this.canal || !this.membrosNaSala.has(de)) return;
+    if (this.voz.get(de)?.pc.connectionState === 'connected') return; // já tem conexão direta
+    this.relay ||= new RelayVoz(this);
+    this.relay.receber(de, d);
+  }
+
+  // Essa pessoa está falando comigo pelo servidor?
+  viaServidor(id) {
+    return !!this.relay && (this.relay.destinos.has(id) || this.relay.recebendo(id));
   }
 
   // ── Sinalização ────────────────────────────────────────────────────────────
@@ -533,6 +603,184 @@ class Chamada {
       }
     });
     return partes.join(' · ');
+  }
+}
+
+// ── Voz pelo servidor ────────────────────────────────────────────────────────
+// Quando a rede de duas pessoas não permite conexão direta (CGNAT), a voz vai como
+// pacotes Opus pelo WebSocket do grupo. Silêncio não é enviado (economiza a cota).
+const QUADROS_POR_PACOTE = 3; // 3 × 20 ms por mensagem
+const SILENCIO_RMS = 0.0005;
+
+function paraBase64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+  return btoa(s);
+}
+
+function deBase64(texto) {
+  const s = atob(texto);
+  const b = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
+  return b;
+}
+
+class RelayVoz {
+  constructor(chamada) {
+    this.ch = chamada;
+    this.destinos = new Set(); // para quem estou mandando minha voz
+    this.receptores = new Map(); // de quem estou recebendo: id -> { decoder, no, ganho, an, ts, ultimo }
+    this.ganhos = new Map();
+    this.stream = chamada.mic;
+    this.lote = [];
+    this.ts = 0;
+    this.playerPronto = chamada.ctx.audioWorklet.addModule('pcm-worklet.js');
+  }
+
+  usarMic(stream) {
+    this.stream = stream;
+    if (this.cap) {
+      this.pararCaptura();
+      this.atualizar();
+    }
+  }
+
+  atualizar() {
+    if (this.destinos.size && !this.cap) this.iniciarCaptura();
+    else if (!this.destinos.size && this.cap) this.pararCaptura();
+    for (const [id, r] of this.receptores) {
+      if (!this.ch.membrosNaSala.has(id)) this.fecharReceptor(id);
+      else if (!this.ch.analisadores.has(id)) this.ch.analisadores.set(id, r.an);
+    }
+  }
+
+  // ── Enviar ──
+  async iniciarCaptura() {
+    if (!this.stream) return;
+    const cap = {};
+    this.cap = cap;
+    cap.ctx = new AudioContext({ sampleRate: 48000 });
+    await cap.ctx.audioWorklet.addModule('captura-worklet.js');
+    if (this.cap !== cap) return cap.ctx.close().catch(() => {});
+    const no = new AudioWorkletNode(cap.ctx, 'captura-voz', { numberOfInputs: 1, numberOfOutputs: 0 });
+    cap.ctx.createMediaStreamSource(this.stream).connect(no);
+    cap.encoder = new AudioEncoder({ output: (pedaco) => this.aoCodificar(pedaco), error: (e) => console.warn('opus', e) });
+    cap.encoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1, bitrate: 24000, opus: { frameDuration: 20000 } });
+    no.port.onmessage = (e) => this.aoBloco(e.data);
+  }
+
+  aoBloco(f32) {
+    const enc = this.cap?.encoder;
+    if (!enc || enc.state !== 'configured') return;
+    this.ts += 20000;
+    let soma = 0;
+    for (let i = 0; i < f32.length; i++) soma += f32[i] * f32[i];
+    const calado = this.ch.mudo || this.ch.surdo || this.ch.semPermissaoFala;
+    if (calado || Math.sqrt(soma / f32.length) < SILENCIO_RMS) return this.enviarLote();
+    enc.encode(new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: f32.length, numberOfChannels: 1, timestamp: this.ts, data: f32 }));
+  }
+
+  aoCodificar(pedaco) {
+    const b = new Uint8Array(pedaco.byteLength);
+    pedaco.copyTo(b);
+    this.lote.push(b);
+    if (this.lote.length >= QUADROS_POR_PACOTE) this.enviarLote();
+  }
+
+  // Pacote: [tamanho (2 bytes)][quadro Opus] repetido.
+  enviarLote() {
+    if (!this.lote.length) return;
+    const total = this.lote.reduce((n, b) => n + 2 + b.length, 0);
+    const pacote = new Uint8Array(total);
+    let p = 0;
+    for (const b of this.lote) {
+      pacote[p] = b.length >> 8;
+      pacote[p + 1] = b.length & 255;
+      pacote.set(b, p + 2);
+      p += 2 + b.length;
+    }
+    this.lote = [];
+    const d = paraBase64(pacote);
+    for (const id of this.destinos) this.ch.enviar({ type: 'r', p: id, d });
+  }
+
+  pararCaptura() {
+    const cap = this.cap;
+    this.cap = null;
+    this.lote = [];
+    if (!cap) return;
+    try { cap.encoder?.close(); } catch {}
+    cap.ctx?.close().catch(() => {});
+  }
+
+  // ── Receber ──
+  async receber(de, d) {
+    await this.playerPronto;
+    let r = this.receptores.get(de);
+    if (!r) {
+      const ctx = this.ch.ctx;
+      const no = new AudioWorkletNode(ctx, 'pcm-player', { outputChannelCount: [2] });
+      const ganho = ctx.createGain();
+      const an = ctx.createAnalyser();
+      an.fftSize = 512;
+      no.connect(ganho).connect(this.ch.mestre);
+      no.connect(an);
+      const decoder = new AudioDecoder({
+        output: (dados) => {
+          const n = dados.numberOfFrames;
+          const f = new Float32Array(n);
+          dados.copyTo(f, { planeIndex: 0, format: 'f32-planar' });
+          dados.close();
+          const pcm = new Int16Array(n * 2);
+          for (let i = 0; i < n; i++) {
+            const v = Math.max(-1, Math.min(1, f[i])) * 32767;
+            pcm[2 * i] = v;
+            pcm[2 * i + 1] = v;
+          }
+          no.port.postMessage(pcm, [pcm.buffer]);
+        },
+        error: (e) => console.warn('opus', e),
+      });
+      decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 });
+      r = { decoder, no, ganho, an, ts: 0, ultimo: Date.now() };
+      this.receptores.set(de, r);
+      this.ganhos.set(de, ganho);
+      this.ch.analisadores.set(de, an);
+      this.ch.aplicarVolume(de);
+      this.ch.aoMudar();
+    }
+    r.ultimo = Date.now();
+    const pacote = deBase64(d);
+    for (let p = 0; p + 2 <= pacote.length;) {
+      const n = (pacote[p] << 8) | pacote[p + 1];
+      const quadro = pacote.subarray(p + 2, p + 2 + n);
+      p += 2 + n;
+      if (r.decoder.state === 'configured') {
+        r.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp: (r.ts += 20000), data: quadro }));
+      }
+    }
+  }
+
+  recebendo(id) {
+    const r = this.receptores.get(id);
+    return !!r && Date.now() - r.ultimo < 60000;
+  }
+
+  fecharReceptor(id) {
+    const r = this.receptores.get(id);
+    if (!r) return;
+    try { r.decoder.close(); } catch {}
+    r.no.disconnect();
+    r.ganho.disconnect();
+    this.receptores.delete(id);
+    this.ganhos.delete(id);
+    if (this.ch.analisadores.get(id) === r.an) this.ch.analisadores.delete(id);
+  }
+
+  parar() {
+    this.pararCaptura();
+    for (const id of [...this.receptores.keys()]) this.fecharReceptor(id);
+    this.destinos.clear();
   }
 }
 

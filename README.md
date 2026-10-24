@@ -19,6 +19,9 @@ O app se atualiza sozinho quando sai uma versão nova.
   e cargos, expulsar, apagar mensagens, enviar mensagens, falar e transmitir. **Canais privados**
   só para alguns cargos. Clique no nome do grupo → *Configurações do grupo*.
 - **Voz** direto entre os PCs, com mudo, ensurdecer e o indicador de quem está falando.
+  Se a rede de alguém bloquear a conexão direta (CGNAT), a voz passa automaticamente pelo
+  servidor (Opus, sem enviar silêncio) — aparece "🔁 voz via servidor". Transmissão de tela
+  entre essas pessoas fica indisponível nesse caso.
   Clique com o botão direito em alguém para mudar o **volume só para você** (0–200%) ou silenciar.
 - **Transmitir** tela ou janela escolhendo de onde vem o som: **só o som de um aplicativo**
   (ex.: só o Valorant, sem o Discord), todo o som do PC (sem o próprio Resenha) ou sem som.

@@ -65,7 +65,11 @@ async function iceServers(env) {
     );
     if (!r.ok) return STUN;
     const { iceServers: servers } = await r.json();
-    return [...STUN, ...(Array.isArray(servers) ? servers : [servers])];
+    // O Chromium bloqueia a porta 53; endereços TURN nela só atrasariam a conexão.
+    const usaveis = (Array.isArray(servers) ? servers : [servers])
+      .map((s) => ({ ...s, urls: [].concat(s.urls).filter((u) => !/:53(\?|$)/.test(u)) }))
+      .filter((s) => s.urls.length);
+    return [...STUN, ...usaveis];
   } catch {
     return STUN;
   }
@@ -286,6 +290,17 @@ export class Grupo extends DurableObject {
         // Repasse de offer/answer/ICE para outra pessoa do grupo.
         for (const alvo of this.ctx.getWebSockets(String(msg.para))) {
           alvo.send(JSON.stringify({ type: 'sinal', de: eu, dados: msg.dados }));
+        }
+        return;
+      }
+
+      case 'r': {
+        // Voz retransmitida (Opus) quando a conexão direta entre duas pessoas falha.
+        // Só entre quem está na mesma sala, e pacotes pequenos.
+        if (!att.voz || typeof msg.d !== 'string' || msg.d.length > 4000) return;
+        for (const alvo of this.ctx.getWebSockets(String(msg.p))) {
+          if (alvo.deserializeAttachment().voz !== att.voz) continue;
+          alvo.send(JSON.stringify({ type: 'r', de: eu, d: msg.d }));
         }
         return;
       }

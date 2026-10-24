@@ -262,6 +262,10 @@ class Conexao {
         if (chamada?.conexao === this) chamada.rtc.sinal(msg.de, msg.dados);
         break;
 
+      case 'r': // voz retransmitida pelo servidor
+        if (chamada?.conexao === this) chamada.rtc.receberRelay(msg.de, msg.d);
+        return;
+
       case 'erro':
         toast(msg.mensagem, 3500);
         break;
@@ -342,6 +346,7 @@ async function entrarVoz(conexao, canalId) {
     aoMudar: (tipo) => (tipo === 'fala' ? renderFala() : render()),
     volumeDe,
     podeFalar: (id) => conexao.pode(P.FALAR, id),
+    semP2P: config.semP2P,
   });
   chamada = { conexao, rtc };
   rtc.setSaida(prefs.get('saida', ''));
@@ -368,6 +373,22 @@ function encerrarChamada(avisar = true) {
   focado = null;
   $('videoFoco').srcObject = null;
   render();
+}
+
+function semConexaoVoz(c, membroId) {
+  return chamada?.conexao === c && chamada.rtc.semConexao().includes(membroId);
+}
+
+// Ícone ao lado do nome: 🔁 voz pelo servidor, ⚠ ainda sem voz.
+function avisoVoz(c, membroId, comTexto) {
+  if (!semConexaoVoz(c, membroId)) return null;
+  const relay = chamada.rtc.viaServidor(membroId);
+  return h('span', {
+    class: 'aviso-voz',
+    title: relay
+      ? 'Voz passando pelo servidor (a rede bloqueou a conexão direta). Transmissão de tela indisponível com essa pessoa.'
+      : 'Sem conexão de voz direta; tentando pelo servidor…',
+  }, relay ? (comTexto ? '🔁 via servidor' : '🔁') : (comTexto ? '⚠ sem conexão' : '⚠'));
 }
 
 function emChamadaNoCanal(canalId) {
@@ -512,6 +533,7 @@ function renderCanais() {
               avatar(m),
               h('span', { class: 'nome', style: c.corDe(m.id) ? `color:${c.corDe(m.id)}` : null }, m.nome),
               m.stream ? h('span', { class: 'badge-vivo' }, 'AO VIVO') : null,
+              avisoVoz(c, m.id, false),
               h('span', {
                 class: 'icones',
                 title: silenciadoPorMim ? 'Silenciado por você' : semFala ? 'Sem permissão para falar' : null,
@@ -730,9 +752,16 @@ function renderPalco(c, canal) {
     const silenciado = m.mudo || m.surdo || (!ehEu && volumeDe(m.id).mudo) || !c.pode(P.FALAR, m.id);
     tile.append(h('div', { class: 'rotulo' },
       m.nome + (ehEu ? ' (você)' : ''),
-      silenciado ? h('span', { html: m.surdo ? ICONES.surdo : ICONES.micOff }) : null));
+      silenciado ? h('span', { html: m.surdo ? ICONES.surdo : ICONES.micOff }) : null,
+      avisoVoz(c, m.id, true)));
     if (m.stream) tile.append(h('span', { class: 'badge-vivo' }, 'AO VIVO'));
-    if (m.stream && !ehEu && rtc) {
+    if (m.stream && !ehEu && rtc && semConexaoVoz(c, m.id) && !rtc.assistindo.has(m.id)) {
+      tile.append(h('button', {
+        class: 'assistir sempre',
+        disabled: true,
+        title: 'Sem conexão direta com essa pessoa: a rede de vocês bloqueia vídeo P2P.',
+      }, 'Transmissão indisponível'));
+    } else if (m.stream && !ehEu && rtc) {
       const vendo = rtc.assistindo.has(m.id);
       tile.append(h('button', {
         class: 'assistir' + (vendo ? '' : ' sempre'),
@@ -829,12 +858,25 @@ function renderUsuario() {
     const canal = conexao.canais.find((x) => x.id === rtc.canal);
     const eu2 = conexao.membros.get(conexao.eu);
     const confirmado = eu2?.voz === rtc.canal;
-    const conectando = !confirmado || [...rtc.voz.values()].some((v) => ['new', 'connecting'].includes(v.pc.connectionState));
+    // "Conectando…" só enquanto o servidor não confirmou ou nos primeiros segundos;
+    // depois, quem não conectou aparece nomeado, sem travar o status da sala toda.
+    const conectando = !confirmado || rtc.conectandoAinda();
+    const nome = (id) => conexao.membros.get(id)?.nome;
+    const sem = rtc.semConexao();
+    const viaServidor = sem.filter((id) => rtc.viaServidor(id)).map(nome).filter(Boolean);
+    const semVoz = sem.filter((id) => !rtc.viaServidor(id)).map(nome).filter(Boolean);
     $('vozStatus').textContent = rtc.tela ? 'Ao vivo' : conectando ? 'Conectando…' : 'Voz conectada';
-    $('vozStatus').classList.toggle('conectando', conectando && !rtc.tela);
+    $('vozStatus').classList.toggle('conectando', (conectando || semVoz.length > 0) && !rtc.tela);
     $('vozCanal').textContent = `${canal?.nome || ''} / ${conexao.grupo.nome}` +
       (rtc.tela && rtc.espectadores.size ? ` · ${rtc.espectadores.size} assistindo` : '') +
       (rtc.semPermissaoFala ? ' · sem permissão para falar' : '');
+    $('vozCanal').title = '';
+    if (!conectando && (semVoz.length || viaServidor.length)) {
+      $('vozCanal').textContent = semVoz.length
+        ? `⚠ conectando com ${semVoz.join(', ')} pelo servidor…`
+        : `🔁 voz via servidor com ${viaServidor.join(', ')}`;
+      $('vozCanal').title = 'A rede não permitiu conexão direta com essas pessoas, então a voz passa pelo servidor do Resenha. A transmissão de tela entre vocês fica indisponível.';
+    }
     const podeTransmitir = conexao.pode(P.TRANSMITIR);
     $('btnTransmitir').disabled = !podeTransmitir && !rtc.tela;
     $('btnTransmitir').classList.toggle('ligado', !!rtc.tela);

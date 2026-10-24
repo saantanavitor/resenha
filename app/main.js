@@ -113,6 +113,8 @@ ipcMain.handle('config', () => {
   const cfg = lerConfig();
   // Para testes: RESENHA_SERVIDOR=http://127.0.0.1:8787 aponta para o servidor local.
   if (process.env.RESENHA_SERVIDOR) cfg.servidor = process.env.RESENHA_SERVIDOR;
+  // Para testes: RESENHA_SEM_P2P=1 proíbe conexão direta (simula CGNAT; força a voz pelo servidor).
+  if (process.env.RESENHA_SEM_P2P) cfg.semP2P = true;
   return { ...cfg, versao: app.getVersion(), perfil: perfil || null };
 });
 

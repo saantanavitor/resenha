@@ -258,6 +258,7 @@ input:focus, select:focus, textarea:focus { box-shadow: 0 0 0 2px var(--acento);
 .medidor-barra.ativo { background: var(--acento); }
 .medidor-limiar { position: absolute; top: 0; bottom: 0; width: 2px; background: #eab308; }
 .medidor-limiar.desligado { display: none; }
+.aviso-voz { color: #eab308; font-size: 12px; font-weight: 700; cursor: help; }
 input.sensibilidade { width: 100%; margin: 4px 0 0; accent-color: #eab308; }
 input.sensibilidade:disabled { opacity: .3; }
 #cfgOuvir.ligado { background: var(--acento); color: #04150a; }
