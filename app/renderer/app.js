@@ -905,12 +905,19 @@ function aplicarAudio() {
 }
 $('btnSairVoz').onclick = () => encerrarChamada(true);
 
+// Código para compartilhar: o servidor manda o atual (pode ter mudado se o dono trocou).
+function codigoConvite(c) {
+  return c.grupo?.convite || c.g.convite;
+}
+
 async function copiarConvite(c) {
+  const codigo = codigoConvite(c);
+  const aviso = c.grupo?.convitesPausados ? ' (os convites estão pausados)' : '';
   try {
-    await navigator.clipboard.writeText(c.g.convite);
-    toast(`Código de convite copiado: ${c.g.convite}`);
+    await navigator.clipboard.writeText(codigo);
+    toast(`Código de convite copiado: ${codigo}${aviso}`);
   } catch {
-    toast(`Código de convite: ${c.g.convite}`, 5000);
+    toast(`Código de convite: ${codigo}${aviso}`, 5000);
   }
 }
 
@@ -920,7 +927,7 @@ $('grupoHeader').onclick = (e) => {
   const r = $('grupoHeader').getBoundingClientRect();
   const gerencia = c.pode(P.GERENCIAR_GRUPO) || c.pode(P.GERENCIAR_CARGOS) || c.pode(P.EXPULSAR);
   abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left + 8, clientY: r.bottom + 4 }, [
-    itemMenu(`Copiar convite (${c.g.convite})`, () => copiarConvite(c)),
+    itemMenu(c.grupo?.convitesPausados ? 'Convites pausados' : `Copiar convite (${codigoConvite(c)})`, () => copiarConvite(c)),
     itemMenu(gerencia ? 'Configurações do grupo…' : 'Ver cargos e membros…', () => abrirGrupoCfg('geral')),
     c.pode(P.GERENCIAR_CANAIS) ? sepMenu() : null,
     c.pode(P.GERENCIAR_CANAIS) ? itemMenu('Criar canal de texto', () => novoCanal('texto')) : null,
@@ -1044,9 +1051,10 @@ $('grupoOk').onclick = async () => {
     erro.textContent = criar ? 'Dê um nome ao grupo.' : 'Cole o código de convite.';
     return;
   }
-  if (!criar && grupos.some((g) => g.convite === corpo.convite)) {
+  const base = corpo.convite?.split('-')[0];
+  if (!criar && grupos.some((g) => g.convite === base)) {
     $('modalGrupo').hidden = true;
-    abrirGrupo(corpo.convite);
+    abrirGrupo(base);
     return;
   }
   $('grupoOk').disabled = true;
@@ -1240,6 +1248,17 @@ for (const b of document.querySelectorAll('[data-gaba]')) {
 $('gcFechar').onclick = () => ($('modalGrupoCfg').hidden = true);
 $('gcNomeSalvar').onclick = () => conexaoAtiva()?.enviar({ type: 'grupo-editar', nome: $('gcNome').value.trim() });
 $('gcConviteCopiar').onclick = () => conexaoAtiva() && copiarConvite(conexaoAtiva());
+$('gcConviteTrocar').onclick = () => {
+  const c = conexaoAtiva();
+  if (c && confirm('Gerar um código novo? O código atual para de funcionar na hora (quem já está no grupo continua).')) {
+    c.enviar({ type: 'convite-trocar' });
+    toast('Código de convite trocado.');
+  }
+};
+$('gcConvitePausar').onclick = () => {
+  const c = conexaoAtiva();
+  if (c) c.enviar({ type: 'convite-pausar', pausado: !c.grupo?.convitesPausados });
+};
 $('gcNovoCargo').onclick = () => conexaoAtiva()?.enviar({ type: 'cargo-criar', nome: 'novo cargo' });
 
 function renderGrupoCfg() {
@@ -1252,7 +1271,14 @@ function renderGrupoCfg() {
   if (document.activeElement !== $('gcNome')) $('gcNome').value = c.grupo.nome;
   $('gcNome').disabled = !c.pode(P.GERENCIAR_GRUPO);
   $('gcNomeSalvar').hidden = !c.pode(P.GERENCIAR_GRUPO);
-  $('gcConvite').value = c.g.convite;
+  $('gcConvite').value = codigoConvite(c);
+  const gerencia = c.pode(P.GERENCIAR_GRUPO);
+  $('gcConviteTrocar').hidden = !gerencia;
+  $('gcConvitePausar').hidden = !gerencia;
+  $('gcConvitePausar').textContent = c.grupo?.convitesPausados ? 'Retomar convites' : 'Pausar convites';
+  $('gcConviteEstado').textContent = c.grupo?.convitesPausados
+    ? 'Convites pausados: ninguém novo consegue entrar.'
+    : 'Quem tiver este código consegue entrar no grupo.';
 
   // Cargos
   $('gcNovoCargo').hidden = !c.pode(P.GERENCIAR_CARGOS);

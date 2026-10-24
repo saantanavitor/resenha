@@ -11,6 +11,9 @@ const MAX_CANAIS = 30;
 const MAX_CARGOS = 25;
 const MAX_TEXTO = 2000;
 const MENSAGENS_POR_CANAL = 5000;
+const HORA = 60 * 60 * 1000;
+const ENTRADAS_POR_IP_HORA = 3; // novos membros vindos do mesmo endereço
+const ENTRADAS_POR_GRUPO_HORA = 15; // novos membros no grupo todo
 const CORES = ['#f47b67', '#f8a532', '#48b784', '#45a6d8', '#9b84ec', '#e776b5', '#e8c547', '#5ec4c4'];
 const ALFABETO = 'abcdefghjkmnpqrstuvwxyz23456789'; // sem caracteres ambíguos (0/o, 1/l/i)
 
@@ -99,12 +102,14 @@ export default {
 
     if (url.pathname === '/api/entrar' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
-      const convite = limpar(body.convite, 16).toLowerCase();
+      // Convite = "<grupo>" (antigo) ou "<grupo>-<segredo>" (depois que o dono troca o código).
+      const [convite, segredo = ''] = limpar(body.convite, 32).toLowerCase().split('-');
       const nome = limpar(body.nome, 24);
       if (!convite || !nome) return json({ erro: 'Informe o código de convite e o seu apelido.' }, 400);
+      const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
       const grupo = env.GRUPO.get(env.GRUPO.idFromName(convite));
-      const r = await grupo.entrar(nome);
-      return json(r, r.erro ? 404 : 200);
+      const r = await grupo.entrar(nome, segredo, ip);
+      return json(r, r.erro ? (r.status || 404) : 200);
     }
 
     if (url.pathname === '/api/ws') {
@@ -131,6 +136,7 @@ export class Grupo extends DurableObject {
       CREATE INDEX IF NOT EXISTS mensagens_canal ON mensagens (canal, id);
       CREATE TABLE IF NOT EXISTS cargos (id TEXT PRIMARY KEY, nome TEXT, cor TEXT, perms INTEGER, posicao INTEGER);
       CREATE TABLE IF NOT EXISTS membro_cargos (membro TEXT, cargo TEXT, PRIMARY KEY (membro, cargo));
+      CREATE TABLE IF NOT EXISTS entradas (ip TEXT, ts INTEGER);
     `);
     // Grupos criados antes dos cargos: adiciona as colunas de canal privado.
     for (const col of ['privado INTEGER DEFAULT 0', "cargos TEXT DEFAULT '[]'"]) {
@@ -160,11 +166,25 @@ export class Grupo extends DurableObject {
     return { convite, nomeGrupo, ...r };
   }
 
-  async entrar(nome) {
+  async entrar(nome, segredo = '', ip = 'desconhecido') {
     const nomeGrupo = this.meta('nome');
     if (!nomeGrupo) return { erro: 'Código de convite não encontrado.' };
+    const segredoAtual = this.meta('segredo');
+    if (segredoAtual && segredo !== segredoAtual) return { erro: 'Código de convite inválido ou trocado pelo dono do grupo.' };
+    if (this.meta('pausado') === '1') return { erro: 'Os convites deste grupo estão pausados.', status: 403 };
     const total = this.sql.exec('SELECT COUNT(*) AS n FROM membros').one().n;
-    if (total >= MAX_MEMBROS) return { erro: 'Este grupo está cheio.' };
+    if (total >= MAX_MEMBROS) return { erro: 'Este grupo está cheio.', status: 403 };
+
+    // Contra entradas em massa (scripts): limite por endereço e por grupo.
+    const agora = Date.now();
+    this.sql.exec('DELETE FROM entradas WHERE ts < ?', agora - HORA);
+    const doIp = this.sql.exec('SELECT COUNT(*) AS n FROM entradas WHERE ip = ?', ip).one().n;
+    const doGrupo = this.sql.exec('SELECT COUNT(*) AS n FROM entradas').one().n;
+    if (doIp >= ENTRADAS_POR_IP_HORA || doGrupo >= ENTRADAS_POR_GRUPO_HORA) {
+      return { erro: 'Muitas entradas seguidas neste grupo. Tente de novo mais tarde.', status: 429 };
+    }
+    this.sql.exec('INSERT INTO entradas (ip, ts) VALUES (?, ?)', ip, agora);
+
     const r = await this.novoMembro(nome);
     this.broadcast({ type: 'membro', membro: this.membroPublico(r.membro.id) });
     return { convite: this.meta('convite'), nomeGrupo, ...r };
@@ -433,6 +453,21 @@ export class Grupo extends DurableObject {
         return;
       }
 
+      case 'convite-trocar': {
+        // Gera um código novo; o antigo para de funcionar (quem já entrou não é afetado).
+        if (!pode(P.GERENCIAR_GRUPO)) return negar('Você não tem permissão para mudar o convite.');
+        this.setMeta('segredo', aleatorio(6));
+        this.broadcast({ type: 'grupo', grupo: this.grupoPublico() });
+        return;
+      }
+
+      case 'convite-pausar': {
+        if (!pode(P.GERENCIAR_GRUPO)) return negar('Você não tem permissão para mudar o convite.');
+        this.setMeta('pausado', msg.pausado ? '1' : '0');
+        this.broadcast({ type: 'grupo', grupo: this.grupoPublico() });
+        return;
+      }
+
       case 'grupo-editar': {
         if (!pode(P.GERENCIAR_GRUPO)) return negar('Você não tem permissão para editar o grupo.');
         const nome = limpar(msg.nome, 40);
@@ -510,8 +545,20 @@ export class Grupo extends DurableObject {
 
   // ── Auxiliares ─────────────────────────────────────────────────────────────
 
+  // "convite" é o código para compartilhar (com o segredo atual, se o dono já trocou).
   grupoPublico() {
-    return { nome: this.meta('nome'), convite: this.meta('convite'), dono: this.meta('dono') };
+    const base = this.meta('convite');
+    const segredo = this.meta('segredo');
+    return {
+      nome: this.meta('nome'),
+      convite: segredo ? `${base}-${segredo}` : base,
+      dono: this.meta('dono'),
+      convitesPausados: this.meta('pausado') === '1',
+    };
+  }
+
+  setMeta(k, v) {
+    this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', k, v);
   }
 
   canal(id) {
