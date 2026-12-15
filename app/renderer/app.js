@@ -401,10 +401,12 @@ async function entrarCasa(conexao, pos = null) {
   render();
   try {
     await rtc.entrar('casa', opcoesMic(), { pos, mudo, surdo });
+    if (rtc.avisoMic) toast(rtc.avisoMic, 6000);
     conexao.sincronizarChamada();
   } catch (e) {
+    console.error(e);
     if (chamada?.rtc === rtc) { rtc.ctx.close().catch(() => {}); chamada = null; }
-    toast('Não foi possível usar o microfone: ' + e.message, 4000);
+    toast('Não foi possível entrar em casa: ' + (e.message || e.name), 6000);
   }
   render();
 }
@@ -984,7 +986,7 @@ async function aplicarMicNaChamada() {
   try {
     await chamada.rtc.trocarMic(opcoesMic());
   } catch (e) {
-    toast('Não foi possível trocar o microfone: ' + e.message, 4000);
+    toast('Não foi possível trocar o microfone: ' + motivoMic(e), 4000);
   }
 }
 $('cfgMic').onchange = () => {

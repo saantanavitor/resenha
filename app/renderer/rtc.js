@@ -34,19 +34,45 @@ function carregarModelo(nome) {
   return modelos.get(nome);
 }
 
-async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -50 } = {}) {
-  const bruto = await navigator.mediaDevices.getUserMedia({
+// Microfone escolhido; se ele sumiu (desconectado, id trocado) ou está preso em outro
+// programa, usa o padrão do Windows.
+async function capturarMic(micId, ruido) {
+  const pedir = (deviceId) => navigator.mediaDevices.getUserMedia({
     audio: {
-      deviceId: micId ? { exact: micId } : undefined,
+      deviceId,
       echoCancellation: true,
       noiseSuppression: ruido === 'navegador',
       autoGainControl: true,
       channelCount: 1,
     },
   });
+  if (!micId) return { bruto: await pedir() };
+  try {
+    return { bruto: await pedir({ exact: micId }) };
+  } catch (e) {
+    console.warn('microfone escolhido falhou:', e.name, e.message);
+    return { bruto: await pedir(), aviso: 'O microfone escolhido não está disponível. Usando o padrão do Windows.' };
+  }
+}
+
+// Sem microfone nenhum: faixa muda, só para poder entrar e ouvir os outros.
+function micMudo() {
+  const ctx = new AudioContext({ sampleRate: 48000 });
+  return { stream: ctx.createMediaStreamDestination().stream, parar: () => ctx.close().catch(() => {}) };
+}
+
+const MOTIVOS_MIC = {
+  NotFoundError: 'nenhum microfone encontrado',
+  NotAllowedError: 'o Windows está bloqueando o microfone (Configurações → Privacidade → Microfone)',
+  NotReadableError: 'outro programa está usando o microfone',
+};
+const motivoMic = (e) => MOTIVOS_MIC[e.name] || [e.name, e.message].filter(Boolean).join(': ');
+
+async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -50 } = {}) {
+  const { bruto, aviso } = await capturarMic(micId, ruido);
   const pararBruto = () => bruto.getTracks().forEach((t) => t.stop());
   const ia = PROCESSADORES[ruido];
-  if (!ia && !gate) return { stream: bruto, parar: pararBruto };
+  if (!ia && !gate) return { stream: bruto, parar: pararBruto, aviso };
 
   const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   const nos = [];
@@ -71,6 +97,7 @@ async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -
     atual.connect(destino);
     return {
       stream: destino.stream,
+      aviso,
       parar() {
         pararBruto();
         for (const no of nos) no.port.postMessage('destroy');
@@ -137,7 +164,12 @@ class Chamada {
 
   async entrar(canalId, opcoesMic, aviso = {}) {
     this.canal = canalId;
-    this.micPronto = abrirMic(opcoesMic).then((mic) => {
+    this.avisoMic = null;
+    this.micPronto = abrirMic(opcoesMic).catch((e) => {
+      console.warn('sem microfone:', e.name, e.message);
+      return { ...micMudo(), aviso: `Você entrou só ouvindo: ${motivoMic(e)}.` };
+    }).then((mic) => {
+      this.avisoMic = mic.aviso || null;
       this.usarMic(mic, opcoesMic);
       return mic.stream;
     });
