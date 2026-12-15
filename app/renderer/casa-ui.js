@@ -32,10 +32,11 @@ async function iniciarCasa() {
     aoDireito: () => { if (decoracao) soltarItem(); },
     aoDecorar,
     aoTecla,
+    aoQuadro: posicionarBarra,
     falando: (id) => chamada?.rtc.falando.has(id),
   });
   window.mundo = mundo;
-  $('mundo').addEventListener('mousemove', moverFantasma);
+  $('mundo').addEventListener('mousemove', () => { arrastarItem(); moverFantasma(); });
   aplicarLateral();
   animarPrevias();
 }
@@ -54,7 +55,7 @@ function sincronizarMundo(c) {
   mundo.ativo = emCasa();
   const q = meuQuarto(c);
   if (q) {
-    const k = Casa.comodoDoQuarto(q.n);
+    const k = mundo.planta.porId.get('q' + q.n);
     mundo.foco = { x: (k.x + k.w / 2) * 32, y: (k.y + k.h / 2) * 32 };
   }
   const z = mundo.ativo ? mundo.zonaDe(c.eu) : null;
@@ -69,7 +70,18 @@ function aoMudarQuartos(c, zerar = false) {
   const quartos = decoracao?.conexao === c
     ? c.quartos.map((q) => (q.dono === c.eu ? { ...q, decor: decoracao.decor } : q))
     : c.quartos;
+  const antes = !zerar && mundo.plantaDe === c ? mundo.planta : null;
   mundo.setQuartos(quartos);
+  mundo.plantaDe = c;
+  // A casa cresceu: muda todo mundo de lugar já, sem esperar o servidor confirmar.
+  if (antes && antes.qx !== mundo.planta.qx) {
+    for (const m of c.membros.values()) {
+      const novo = m.casa && Casa.acompanhar(antes, mundo.planta, m.casa);
+      if (!novo) continue;
+      m.casa = novo;
+      mundo.mover(m.id, { ...novo, volta: 1 });
+    }
+  }
   sincronizarMundo(c);
 }
 
@@ -104,20 +116,27 @@ function irAtePessoa(id) {
   if (p) mundo.irAte(p.x, p.y);
 }
 
+function irAteMesa(n) {
+  const m = Casa.mesaDoQuarto(n);
+  mundo.irAte(m.x, m.cadeira);
+}
+
 function irAteQuarto(n) {
-  const k = Casa.comodoDoQuarto(n);
+  const k = mundo.planta.porId.get('q' + n);
   mundo.irAte(k.porta.x, n % 2 ? k.y : k.y + k.h - 1);
 }
 
 // Itens do menu de uma pessoa que dizem respeito à casa.
 function acoesDeCasa(c, m) {
-  if (!emCasa() || m.id === c.eu) return [];
+  if (!emCasa()) return [];
   const q = c.quartos.find((x) => x.dono === m.id);
+  if (m.id === c.eu) return q ? [sepMenu(), itemMenu('Ir até a minha mesa de jogo', () => irAteMesa(q.n)), itemMenu('Ir até o meu quarto', () => irAteQuarto(q.n))] : [];
   const meu = meuQuarto(c);
   return [
     sepMenu(),
     m.casa ? itemMenu('Ir até essa pessoa', () => irAtePessoa(m.id)) : null,
     q ? itemMenu('Ir até o quarto dela', () => irAteQuarto(q.n)) : null,
+    q ? itemMenu('Ir até a mesa de jogo dela', () => irAteMesa(q.n)) : null,
     meu?.trancado && m.casa && mundo.zonaDe(m.id) !== 'q' + meu.n ? itemMenu('Deixar entrar no meu quarto', () => abrirPorta(c, m.id)) : null,
     meu && mundo.zonaDe(m.id) === 'q' + meu.n ? itemMenu('Pôr para fora do meu quarto', () => c.enviar({ type: 'quarto-por-fora', membro: m.id }), 'perigo') : null,
   ].filter(Boolean);
@@ -235,12 +254,13 @@ $('btnQuarto').onclick = (e) => {
 
 function aoTecla(e) {
   if (decoracao && e.code === 'KeyR') return girarItem();
-  if (decoracao && e.code === 'Delete') return soltarItem();
+  if (decoracao && (e.code === 'Delete' || e.code === 'Backspace')) return excluirItem();
   if (e.code === 'Tab') { e.preventDefault(); return alternarLateral(); }
   if (e.code === 'Enter' && conexaoAtiva() && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); return abrirLateral('chat', true); }
   if (!emCasa()) return;
   if (e.code === 'KeyM') return $('btnMudo').click();
-  if (e.code === 'KeyE') return usar();
+  // preventDefault: sem ele a letra "e" cai no campo de texto que a ação acabou de focar.
+  if (e.code === 'KeyE') { e.preventDefault(); return usar(); }
   if (/^(Digit|Numpad)[1-8]$/.test(e.code)) reagir(Number(e.code.slice(-1)) - 1);
 }
 
@@ -250,6 +270,7 @@ function usar() {
   if (!u) return;
   if (u.uso === 'tv') abrirTv();
   if (u.uso === 'avatar') abrirAvatar();
+  if (u.uso === 'tela') $('btnTransmitir').click();
   if (u.uso === 'chat') abrirLateral('chat', true);
   if (u.uso === 'bater') {
     c.enviar({ type: 'quarto-bater', quarto: u.comodo.n });
@@ -268,6 +289,7 @@ $('btnEmote').onclick = () => { $('emotes').hidden = !$('emotes').hidden; };
 function fecharPaineis() {
   $('emotes').hidden = true;
   if (decoracao?.item) soltarItem();
+  else if (decoracao?.sel) selecionar(null);
   else if (decoracao) descartarDecoracao();
 }
 
@@ -468,10 +490,27 @@ function renderTv() {
     $('tvVolume').value = prefs.get('tvVolume', 35);
   }
   const c = chamada.conexao;
-  $('tvFila').replaceChildren(...(t?.fila.slice(1) || []).map((v) => h('li', {},
-    h('span', { title: v.titulo }, v.titulo),
-    h('small', {}, c.membros.get(v.quem)?.nome || ''),
-    h('button', { class: 'x', title: 'Tirar da fila', onclick: () => c.enviar({ type: 'tv', acao: 'tirar', k: v.k }) }, '×'))));
+  // A fila inteira, com quem pôs cada vídeo: todo mundo que está no cômodo vê a mesma lista.
+  const linha = (v, i) => {
+    const dono = c.membros.get(v.quem);
+    const nome = v.quem === c.eu ? 'você' : dono?.nome || 'alguém que se mudou';
+    return h('div', { class: 'tv-item' + (i ? '' : ' atual') },
+      h('span', { class: 'tv-ordem' }, i || '▶'),
+      h('img', { src: miniatura(v.id).src, alt: '' }),
+      h('div', { class: 'tv-texto' },
+        h('b', { title: v.titulo }, v.titulo),
+        h('small', {}, 'Posto por ', h('span', { style: dono ? `color:${c.corDe(v.quem) || ''}` : null }, nome))),
+      i ? h('button', { class: 'x', title: 'Tirar da fila', onclick: () => c.enviar({ type: 'tv', acao: 'tirar', k: v.k }) }, '×') : null);
+  };
+  const proximos = t?.fila.slice(1) || [];
+  const rolagem = $('tvFila').scrollTop;
+  $('tvFila').hidden = !video;
+  $('tvFila').replaceChildren(...(video ? [
+    h('h3', {}, 'Tocando agora'), linha(video, 0),
+    h('h3', {}, `A seguir: ${proximos.length}`),
+    ...(proximos.length ? proximos.map((v, i) => linha(v, i + 1)) : [h('p', { class: 'dica' }, 'Nada na fila. Cole um link acima.')]),
+  ] : []));
+  $('tvFila').scrollTop = rolagem;
   enviarTv();
 }
 
@@ -527,18 +566,22 @@ function idDoYoutube(texto) {
 
 // A miniatura do vídeo aparece nas TVs do mapa.
 const miniaturas = new Map();
+function miniatura(id) {
+  if (!miniaturas.has(id)) miniaturas.set(id, Object.assign(new Image(), { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }));
+  return miniaturas.get(id);
+}
 function atualizarTelas() {
   const c = conexaoAtiva();
   mundo.telas.clear();
   for (const [z, t] of c?.tvs || []) {
-    const { id } = t.fila[0];
-    if (!miniaturas.has(id)) miniaturas.set(id, Object.assign(new Image(), { src: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` }));
-    mundo.telas.set(z, miniaturas.get(id));
+    mundo.telas.set(z, miniatura(t.fila[0].id));
   }
 }
 
 // ── Decorar o quarto ─────────────────────────────────────────────────────────
-let decoracao = null; // { conexao, n, decor, item: {t,g,c} na mão, aba, cor }
+// item: o que está na mão (do catálogo, ou arrastado: "volta" é de onde saiu).
+// sel: o móvel do quarto que está selecionado, com os botões Girar e Excluir em cima.
+let decoracao = null; // { conexao, n, decor, item, volta, sel, antes: [], aba, cor }
 
 function cores(el, lista, atual, aoEscolher) {
   el.replaceChildren(...lista.map((cor, i) => h('button', {
@@ -554,7 +597,7 @@ function abrirDecoracao() {
     irAteQuarto(q.n);
     return toast('Indo para o seu quarto. Chegando lá, abra Decorar de novo.', 3500);
   }
-  decoracao = { conexao: c, n: q.n, decor: structuredClone(q.decor || Casa.decorPadrao(q.n)), item: null, aba: 'chao', cor: 0 };
+  decoracao = { conexao: c, n: q.n, decor: structuredClone(q.decor || Casa.decorPadrao(q.n)), item: null, volta: null, sel: null, antes: [], aba: 'chao', cor: 0 };
   mundo.edicao = { n: q.n, fantasma: null };
   mundo.rota = [];
   $('decorar').hidden = false;
@@ -566,7 +609,7 @@ function fecharDecoracao() {
   const c = decoracao?.conexao;
   decoracao = null;
   mundo.edicao = null;
-  $('decorar').hidden = true;
+  $('decorar').hidden = $('decBarra').hidden = true;
   if (c && c === conexaoAtiva()) aoMudarQuartos(c);
 }
 
@@ -576,7 +619,8 @@ function descartarDecoracao() {
   if (mudou) toast('Decoração fechada sem salvar.');
 }
 
-function mudarDecor(dados) {
+function mudarDecor(dados, lembrar = true) {
+  if (lembrar) decoracao.antes.push(structuredClone(decoracao.decor));
   decoracao.mudou = true;
   Object.assign(decoracao.decor, dados);
   aoMudarQuartos(decoracao.conexao);
@@ -595,6 +639,7 @@ function renderDecoracao() {
   cores($('decCorItem'), Casa.CORES, cor, (i) => {
     decoracao.cor = i;
     if (decoracao.item) decoracao.item.c = i;
+    if (decoracao.sel && Casa.MOVEIS[decoracao.sel.t].tinta) return trocarItem(decoracao.sel, { ...decoracao.sel, c: i });
     renderDecoracao();
   });
   for (const b of document.querySelectorAll('[data-dec]')) marcar(b, 'ativa', b.dataset.dec === aba);
@@ -603,29 +648,109 @@ function renderDecoracao() {
     h('button', { class: 'dec-item' + (item?.t === t ? ' sel' : ''), title: m.nome, onclick: () => pegarItem({ t, g: 0, c: cor }) },
       Pixel.amostra(t, 0, m.tinta ? cor : 0), h('span', {}, m.nome))));
   $('decItens').scrollTop = rolagem;
+  $('decDesfazer').disabled = !decoracao.antes.length;
   $('decDica').textContent = item
-    ? `Clique no quarto para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito ou Delete descarta.`
-    : `Escolha um item ou clique em um que já está no quarto para mover. ${decor.itens.length} de ${Casa.MAX_ITENS}.`;
+    ? `Clique no quarto para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
+    : `Clique em um móvel do quarto para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${Casa.MAX_ITENS}.`;
+  const { sel } = decoracao;
+  mundo.edicao.sel = sel;
+  $('decBarra').hidden = !sel;
+  if (sel) {
+    const gira = Casa.MOVEIS[sel.t].giros;
+    $('decGirar').disabled = !gira;
+    $('decGirar').title = gira ? 'Girar (R)' : Casa.MOVEIS[sel.t].onde === 'parede' ? 'Itens de parede não giram' : 'Este item é igual de todos os lados';
+  }
+}
+
+function selecionar(i) {
+  decoracao.sel = i;
+  if (i && Casa.MOVEIS[i.t].tinta) decoracao.cor = i.c || 0;
+  renderDecoracao();
+}
+
+// Os botões acompanham o móvel na tela (chamado a cada quadro do mapa).
+function posicionarBarra() {
+  const i = decoracao?.sel;
+  if (!i || !mundo.cam) return;
+  const k = mundo.planta.porId.get('q' + decoracao.n);
+  const m = Casa.MOVEIS[i.t];
+  const s = Pixel.itens[m.giros ? `${i.t}_${i.g || 0}` : i.t];
+  const b = Casa.base(i.t, i.g);
+  const topo = (k.y + Math.max(0, i.y)) * 32 + (m.onde === 'tapete' ? 0 : s.oy);
+  const r = $('mundo').getBoundingClientRect();
+  const e = (mundo.escala() * r.width) / $('mundo').width;
+  const barra = $('decBarra');
+  const x = r.left + ((k.x + i.x + b.w / 2) * 32 - mundo.cam.ox) * e - barra.offsetWidth / 2;
+  const y = r.top + (topo - mundo.cam.oy) * e - barra.offsetHeight - 8;
+  barra.style.left = Math.round(Math.max(r.left + 8, Math.min(r.right - barra.offsetWidth - 8, x))) + 'px';
+  barra.style.top = Math.round(Math.max(r.top + 64, y)) + 'px';
+}
+
+function trocarItem(velho, novo) {
+  decoracao.sel = novo;
+  mudarDecor({ itens: decoracao.decor.itens.map((i) => (i === velho ? novo : i)) });
 }
 
 function pegarItem(item) {
+  if (decoracao.volta) devolverItem();
   decoracao.item = item;
+  decoracao.sel = null;
   mundo.edicao.fantasma = null;
   renderDecoracao();
 }
 function soltarItem() {
   if (decoracao?.item) pegarItem(null);
 }
+// Arrasto cancelado: o móvel volta para onde estava.
+function devolverItem() {
+  const { volta } = decoracao;
+  Object.assign(decoracao, { volta: null, item: null });
+  mundo.edicao.fantasma = null;
+  decoracao.sel = volta;
+  decoracao.antes.pop();
+  mudarDecor({ itens: [...decoracao.decor.itens, volta] }, false);
+}
 function girarItem() {
-  const i = decoracao?.item;
-  if (!i || !Casa.MOVEIS[i.t].giros) return;
-  i.g = (i.g + 1) % 4;
-  moverFantasma();
+  const { item, sel, decor } = decoracao;
+  if (item) {
+    if (Casa.MOVEIS[item.t].giros) item.g = (item.g + 1) % 4;
+    return moverFantasma();
+  }
+  if (!sel) return;
+  if (!Casa.MOVEIS[sel.t].giros) return toast($('decGirar').title + '.');
+  // Girando, a base muda de formato: se não couber no mesmo canto, tenta logo ao lado.
+  const outros = decor.itens.filter((i) => i !== sel);
+  const vizinhos = [0, -1, 1, -2, 2].flatMap((y) => [0, -1, 1, -2, 2].map((x) => [x, y])).sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]));
+  for (const passo of [1, 2, 3]) {
+    for (const [dx, dy] of vizinhos) {
+      const novo = { ...sel, g: ((sel.g || 0) + passo) % 4, x: sel.x + dx, y: sel.y + dy };
+      if (Casa.cabe(decoracao.n, outros, novo)) return trocarItem(sel, novo);
+    }
+  }
+  toast('Não há espaço para girar aqui. Arraste o móvel para um lugar mais livre.');
+}
+function excluirItem() {
+  if (decoracao.item) {
+    if (decoracao.volta) { decoracao.volta = null; decoracao.item = null; mundo.edicao.fantasma = null; return renderDecoracao(); }
+    return soltarItem();
+  }
+  const { sel, decor } = decoracao;
+  if (!sel) return;
+  decoracao.sel = null;
+  mudarDecor({ itens: decor.itens.filter((i) => i !== sel) });
+}
+function desfazerDecor() {
+  if (decoracao.volta) devolverItem();
+  const antes = decoracao.antes.pop();
+  if (!antes) return;
+  Object.assign(decoracao, { sel: null, item: null });
+  mundo.edicao.fantasma = null;
+  mudarDecor(antes, false);
 }
 
 // Ladrilho do mapa -> posição dentro do meu quarto (parede = linha -1).
 function localNoQuarto(t, item) {
-  const k = Casa.comodoDoQuarto(decoracao.n);
+  const k = mundo.planta.porId.get('q' + decoracao.n);
   const y = t.y - k.y;
   return { x: t.x - k.x, y: item && Casa.MOVEIS[item.t].onde === 'parede' ? (y >= -2 && y <= 0 ? -1 : -9) : y };
 }
@@ -633,21 +758,31 @@ function localNoQuarto(t, item) {
 function moverFantasma() {
   if (!decoracao?.item || !mundo.mouse) { if (mundo?.edicao) mundo.edicao.fantasma = null; return; }
   const novo = { ...decoracao.item, ...localNoQuarto(mundo.mouse, decoracao.item) };
+  ajustarPega(novo);
   novo.ok = decoracao.decor.itens.length < Casa.MAX_ITENS && Casa.cabe(decoracao.n, decoracao.decor.itens, novo);
   mundo.edicao.fantasma = novo;
+}
+
+// Arrastando, o móvel continua preso pelo ponto em que foi pego.
+function ajustarPega(novo) {
+  if (!decoracao.volta) return;
+  novo.x -= decoracao.pega.x;
+  if (novo.y !== -1 && novo.y !== -9) novo.y -= decoracao.pega.y;
 }
 
 function aoDecorar(t) {
   const { item, decor } = decoracao;
   if (item) {
     const novo = { t: item.t, g: item.g, c: item.c, ...localNoQuarto(t, item) };
+    ajustarPega(novo);
     if (decor.itens.length >= Casa.MAX_ITENS) return toast('O quarto já está cheio.');
     if (!Casa.cabe(decoracao.n, decor.itens, novo)) return toast('Não cabe aí. A frente da porta precisa ficar livre.');
-    decoracao.item = null;
+    const lembrar = !decoracao.volta;
+    Object.assign(decoracao, { item: null, volta: null, sel: novo });
     mundo.edicao.fantasma = null;
-    return mudarDecor({ itens: [...decor.itens, novo] });
+    return mudarDecor({ itens: [...decor.itens, novo] }, lembrar);
   }
-  // Nada na mão: pega o que está embaixo do mouse (móvel antes de tapete).
+  // Nada na mão: seleciona o que está embaixo do mouse (móvel antes de tapete).
   const p = localNoQuarto(t);
   const toca = (i) => {
     const b = Casa.base(i.t, i.g);
@@ -656,18 +791,39 @@ function aoDecorar(t) {
   };
   const achados = decor.itens.filter(toca);
   const alvo = achados.filter((i) => Casa.MOVEIS[i.t].onde !== 'tapete').pop() || achados.pop();
-  if (!alvo) return;
-  decoracao.item = { t: alvo.t, g: alvo.g || 0, c: alvo.c || 0 };
-  decoracao.cor = alvo.c || 0;
-  mudarDecor({ itens: decor.itens.filter((i) => i !== alvo) });
+  selecionar(alvo || null);
+  decoracao.arrasto = alvo ? { alvo, x: t.x, y: t.y } : null;
+}
+
+// Segurou e puxou: o móvel selecionado sai do lugar e acompanha o mouse até soltar.
+function arrastarItem() {
+  const a = decoracao?.arrasto;
+  const t = mundo.mouse;
+  if (!a || !t || (t.x === a.x && t.y === a.y)) return;
+  const { alvo } = a;
+  const p = localNoQuarto(a, alvo);
+  Object.assign(decoracao, {
+    arrasto: null, sel: null, volta: alvo, item: { t: alvo.t, g: alvo.g || 0, c: alvo.c || 0 }, pega: { x: p.x - alvo.x, y: p.y - alvo.y },
+  });
+  mudarDecor({ itens: decoracao.decor.itens.filter((i) => i !== alvo) });
   moverFantasma();
 }
+window.addEventListener('mouseup', (e) => {
+  if (!decoracao || e.button !== 0) return;
+  decoracao.arrasto = null;
+  if (!decoracao.volta) return;
+  if (mundo.mouse) aoDecorar(mundo.mouse);
+  if (decoracao.volta) devolverItem(); // não coube, ou soltou fora do quarto
+});
 
 $('decParede').onchange = () => mudarDecor({ parede: $('decParede').value });
 $('decPiso').onchange = () => mudarDecor({ piso: $('decPiso').value });
 for (const b of document.querySelectorAll('[data-dec]')) b.onclick = () => { decoracao.aba = b.dataset.dec; renderDecoracao(); };
 $('decFechar').onclick = descartarDecoracao;
-$('decPadrao').onclick = () => { decoracao.item = null; mudarDecor(Casa.decorPadrao(decoracao.n)); };
+$('decGirar').onclick = () => { $('decGirar').blur(); girarItem(); };
+$('decExcluir').onclick = () => { $('decExcluir').blur(); excluirItem(); };
+$('decDesfazer').onclick = desfazerDecor;
+$('decPadrao').onclick = () => { decoracao.item = decoracao.sel = null; mudarDecor(Casa.decorPadrao(decoracao.n)); };
 $('decSalvar').onclick = () => {
   const { conexao, decor } = decoracao;
   conexao.enviar({ type: 'quarto-decorar', decor });
@@ -692,8 +848,10 @@ function abrirAvatar() {
   const eu = c?.membros.get(c.eu);
   if (!eu) return;
   visual = { ...Casa.limparAvatar(avatarDe(eu)) };
+  ladoPrevia = 0;
   $('modalAvatar').hidden = false;
   renderVisual();
+  $('avOpcoes').scrollTop = 0;
 }
 
 function renderVisual() {
@@ -710,6 +868,8 @@ function renderVisual() {
   };
   const pecaUnica = ['vestido', 'jardineira'].includes(Casa.AVATAR.roupa[visual.roupa]);
   for (const b of document.querySelectorAll('[data-visual]')) marcar(b, 'ativa', b.dataset.visual === abaVisual);
+  desenharPrevia();
+  const rolagem = $('avOpcoes').scrollTop;
   $('avOpcoes').replaceChildren(...(abaVisual === 'rosto' ? [
     estilo('cabelo', 'Cabelo'), cor('corCabelo', 'Cor do cabelo'), cor('pele', 'Pele'),
     estilo('acessorio', 'Acessório'), cor('extra', 'Cor do acessório, boné ou touca'),
@@ -718,8 +878,9 @@ function renderVisual() {
     pecaUnica ? h('p', { class: 'av-nota' }, 'Vestido e jardineira já vestem a parte de baixo.') : estilo('baixo', 'Parte de baixo'),
     Casa.AVATAR.roupa[visual.roupa] === 'vestido' ? '' : cor('calca', 'Cor de baixo'), cor('sapato', 'Tênis'),
   ]));
+  $('avOpcoes').scrollTop = rolagem;
 }
-for (const b of document.querySelectorAll('[data-visual]')) b.onclick = () => { abaVisual = b.dataset.visual; renderVisual(); };
+for (const b of document.querySelectorAll('[data-visual]')) b.onclick = () => { abaVisual = b.dataset.visual; renderVisual(); $('avOpcoes').scrollTop = 0; };
 $('avSorte').onclick = () => {
   for (const [k, lista] of Object.entries(Casa.AVATAR)) visual[k] = Math.floor(Math.random() * lista.length);
   renderVisual();
@@ -730,22 +891,48 @@ $('avSalvar').onclick = () => {
   $('modalAvatar').hidden = true;
 };
 
-// Bonecos animados da portaria e do editor (andam e giram devagar).
-function animarPrevias() {
-  const desenhar = (cv, av, d, pose) => {
-    const g = cv.getContext('2d');
-    g.clearRect(0, 0, 48, 60);
-    g.drawImage(Pixel.pessoa(av), (d * 5 + pose) * 48, 0, 48, 60, 0, 0, 48, 60);
+function desenharBoneco(cv, av, d, pose) {
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, 48, 60);
+  g.drawImage(Pixel.pessoa(av), (d * 5 + pose) * 48, 0, 48, 60, 0, 0, 48, 60);
+}
+
+// O boneco do editor fica parado; quem gira é a pessoa: botões, setas ou arrastando.
+let ladoPrevia = 0; // 0 frente, 1 esquerda, 2 costas, 3 direita
+function desenharPrevia() {
+  desenharBoneco($('avPrevia'), visual, ladoPrevia, 0);
+  $('avLado').textContent = ['Frente', 'Lado', 'Costas', 'Lado'][ladoPrevia];
+}
+function girarPrevia(passo) {
+  ladoPrevia = (ladoPrevia + passo + 4) % 4;
+  desenharPrevia();
+}
+$('avEsq').onclick = () => girarPrevia(1);
+$('avDir').onclick = () => girarPrevia(-1);
+$('avPrevia').onpointerdown = (e) => {
+  let x = e.clientX;
+  $('avPrevia').setPointerCapture(e.pointerId);
+  $('avPrevia').onpointermove = (m) => {
+    if (Math.abs(m.clientX - x) < 36) return;
+    girarPrevia(m.clientX < x ? 1 : -1);
+    x = m.clientX;
   };
+};
+$('avPrevia').onpointerup = $('avPrevia').onpointercancel = () => { $('avPrevia').onpointermove = null; };
+window.addEventListener('keydown', (e) => {
+  if ($('modalAvatar').hidden || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+  e.preventDefault();
+  girarPrevia(e.key === 'ArrowLeft' ? 1 : -1);
+});
+
+// O boneco da portaria acena de vez em quando.
+function animarPrevias() {
   let t = 0;
   setInterval(() => {
     t++;
-    const d = [0, 1, 2, 3][Math.floor(t / 12) % 4];
-    const pose = [1, 0, 2, 0][t % 4];
-    if (!$('modalAvatar').hidden) desenhar($('avPrevia'), visual, d, pose);
     const c = conexaoAtiva();
     const eu = c?.membros.get(c.eu);
-    if (!$('portaria').hidden && eu) desenhar($('portariaAvatar'), avatarDe(eu), 0, Math.floor(t / 2) % 12 < 4 ? 4 * (t % 2) : 0);
+    if (!$('portaria').hidden && eu) desenharBoneco($('portariaAvatar'), avatarDe(eu), 0, Math.floor(t / 2) % 12 < 4 ? 4 * (t % 2) : 0);
   }, 160);
 }
 

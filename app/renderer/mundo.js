@@ -267,6 +267,7 @@ class Mundo {
       const dy = Math.max(i.y - p.y, 0, p.y - (i.y + Math.max(1, b.h) - 1));
       const dist = Math.hypot(dx, dy);
       if (dist <= 1.5 && (!melhor || dist < melhor.dist)) melhor = { uso: m.uso, item: i, dist, x: i.x + b.w / 2, y: i.y - 1.2 };
+      if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.t === 'mesa_lan' ? 8.95 : 2.75 }); // sem cobrir o rosto de quem joga
     }
     return melhor;
   }
@@ -493,7 +494,7 @@ class Mundo {
     const eu = this.pessoas.get(this.eu);
     const alvo = eu ? { x: eu.px * 32 + 16, y: eu.py * 32 + 8 } : this.foco || { x: 22 * 32, y: 6 * 32 };
     if (this.edicao) {
-      const k = Casa.comodoDoQuarto(this.edicao.n);
+      const k = this.planta.porId.get('q' + this.edicao.n);
       alvo.x = (k.x + k.w / 2) * 32 + (165 * dpr) / z;
       alvo.y = (k.y + k.h / 2 - 1) * 32 + (25 * dpr) / z;
     }
@@ -539,12 +540,14 @@ class Mundo {
         g.fillRect(k.x * 32, (k.y + 2) * 32 - 64, k.w * 32, 10);
       }
     }
+    if (this.edicao?.sel) this.desenharSelecao(g);
     if (this.edicao?.fantasma) this.desenharFantasma(g);
     this.desenharNoite(g, ox, oy, w / z, h / z);
 
     // Textos em resolução cheia, por cima de tudo
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.desenharTextos(g, (x, y) => [(x - ox) * z, (y - oy) * z], dpr, agora);
+    this.cbs.aoQuadro?.();
   }
 
   // Quarto trancado fica no escuro para quem não pode entrar. Quem já está dentro enxerga.
@@ -657,16 +660,31 @@ class Mundo {
   }
 
   desenharGrade(g) {
-    const c = Casa.comodoDoQuarto(this.edicao.n);
+    const c = this.planta.porId.get('q' + this.edicao.n);
     g.strokeStyle = 'rgba(255,255,255,.28)';
     g.lineWidth = 1 / this.escala();
     for (let x = 0; x <= c.w; x++) { g.beginPath(); g.moveTo((c.x + x) * 32, c.y * 32); g.lineTo((c.x + x) * 32, (c.y + c.h) * 32); g.stroke(); }
     for (let y = 0; y <= c.h; y++) { g.beginPath(); g.moveTo(c.x * 32, (c.y + y) * 32); g.lineTo((c.x + c.w) * 32, (c.y + y) * 32); g.stroke(); }
   }
 
+  desenharSelecao(g) {
+    const s = this.edicao.sel;
+    const c = this.planta.porId.get('q' + this.edicao.n);
+    const b = Casa.base(s.t, s.g);
+    const parede = Casa.MOVEIS[s.t].onde === 'parede';
+    const x = (c.x + s.x) * 32;
+    const y = (c.y + Math.max(0, s.y)) * 32 - (parede ? 54 : 0);
+    const h = parede ? 54 : b.h * 32;
+    g.fillStyle = 'rgba(242,187,63,.22)';
+    g.fillRect(x, y, b.w * 32, h);
+    g.strokeStyle = '#f2bb3f';
+    g.lineWidth = 2;
+    g.strokeRect(x + 1, y + 1, b.w * 32 - 2, h - 2);
+  }
+
   desenharFantasma(g) {
     const f = this.edicao.fantasma;
-    const c = Casa.comodoDoQuarto(this.edicao.n);
+    const c = this.planta.porId.get('q' + this.edicao.n);
     const m = Casa.MOVEIS[f.t];
     const sp = Pixel.itens[m.giros ? `${f.t}_${f.g}` : f.t];
     const b = Casa.base(f.t, f.g);
@@ -714,6 +732,15 @@ class Mundo {
       }
     }
 
+    // Na lan house, o nome do dono de cada mesa
+    if (eu && Casa.zonaEm(this.planta, eu.x, eu.y) === 'jogos') {
+      for (const m of this.planta.mesas) {
+        if (!m.nome) continue;
+        const [x, y] = tela((m.x + 0.5) * 32, m.placa * 32);
+        pilula(m.nome, x, y, { fundo: 'rgba(43,29,47,.88)', cor: m.dono === this.eu ? '#ffd978' : '#fff3dc', px: 10 });
+      }
+    }
+
     const ordem = [...this.pessoas.values()].sort((a, b) => a.py - b.py);
     for (const p of ordem) {
       if (this.escondida(p)) continue;
@@ -739,7 +766,7 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta' }[uso.uso];
+      const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
     }

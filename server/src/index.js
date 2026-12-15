@@ -215,6 +215,7 @@ export class Grupo extends DurableObject {
     const total = this.sql.exec('SELECT COUNT(*) AS n FROM membros').one().n;
     const cor = CORES[total % CORES.length];
     const hash = await sha256(token);
+    this.plantaAntes = this.planta();
     this.sql.exec('INSERT INTO membros (id, nome, token_hash, cor, criado, quarto) VALUES (?, ?, ?, ?, ?, ?)',
       id, nome, hash, cor, Date.now(), this.quartoVago());
     this.plantaAtual = null;
@@ -242,13 +243,18 @@ export class Grupo extends DurableObject {
   }
 
   enviarQuartos() {
-    this.plantaAtual = null;
+    const antes = this.plantaAntes || this.plantaAtual;
+    this.plantaAtual = this.plantaAntes = null;
     this.broadcast({ type: 'quartos', quartos: this.quartos() });
-    // Quem ficou dentro de um móvel novo ou de um quarto que sumiu volta para o seu quarto.
+    // Com morador novo a casa cresce: quem está nos quartos anda junto com eles. Quem ficou
+    // dentro de um móvel novo ou de um quarto que sumiu volta para o seu quarto.
     const p = this.planta();
     for (const s of this.ctx.getWebSockets()) {
       const a = s.deserializeAttachment();
-      if (a.casa && !Casa.livre(p, a.casa.x, a.casa.y)) this.moverPara(s, a, Casa.inicio(this.quartoDe(a.membro)));
+      if (!a.casa || s.readyState !== WebSocket.OPEN) continue;
+      let novo = Casa.acompanhar(antes, p, a.casa);
+      if (!novo || !Casa.livre(p, novo.x, novo.y)) novo = Casa.inicio(p, this.quartoDe(a.membro));
+      if (novo !== a.casa) this.moverPara(s, a, novo);
     }
   }
 
@@ -493,7 +499,7 @@ export class Grupo extends DurableObject {
         const p = this.planta();
         const { x, y } = msg.pos || {};
         const volta = Casa.livre(p, x, y) && Casa.podeEntrar(p, Casa.zonaEm(p, x, y), eu);
-        const casa = volta ? { x, y, d: 0 } : Casa.inicio(this.quartoDe(eu));
+        const casa = volta ? { x, y, d: 0 } : Casa.inicio(p, this.quartoDe(eu));
         Object.assign(att, { voz: 'casa', stream: false, casa, mudo: !!msg.mudo, surdo: !!msg.surdo });
         ws.serializeAttachment(att);
         this.ocupacaoTv(Casa.zonaEm(p, casa.x, casa.y));
@@ -545,7 +551,7 @@ export class Grupo extends DurableObject {
           const a = s.deserializeAttachment();
           if (a.membro === eu || !a.casa || Casa.zonaEm(this.planta(), a.casa.x, a.casa.y) !== 'q' + n) continue;
           if (a.liberado === 'q' + n) a.liberado = null;
-          this.moverPara(s, a, { x: Casa.comodoDoQuarto(n).porta.x, y: n % 2 ? 13 : 11, d: 0 });
+          this.moverPara(s, a, { x: this.planta().porId.get('q' + n).porta.x, y: n % 2 ? 13 : 11, d: 0 });
         }
         return;
       }
@@ -673,6 +679,7 @@ export class Grupo extends DurableObject {
         if (posicaoMaxima(estado, alvo) >= posicaoMaxima(estado, eu)) {
           return negar('Você só pode expulsar quem está abaixo de você.');
         }
+        this.plantaAntes = this.planta();
         this.sql.exec('DELETE FROM membros WHERE id = ?', alvo);
         this.sql.exec('DELETE FROM membro_cargos WHERE membro = ?', alvo);
         for (const s of this.ctx.getWebSockets(alvo)) {

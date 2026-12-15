@@ -92,11 +92,15 @@ globalThis.Casa = (() => {
     armario_par: { w: 2, h: 0, onde: 'parede' },
     telao: { w: 7, h: 0, onde: 'parede', uso: 'tv' },
     geladeira: { w: 1, h: 1 }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
+    mesa_lan: { w: 2, h: 1, tinta: 1, uso: 'tela' }, mesa_lan_costas: { w: 2, h: 1, tinta: 1, uso: 'tela' }, // mesas da lan house
     mesa_jantar: { w: 3, h: 2, tinta: 1 }, vaso: { w: 1, h: 1, senta: 1 }, pia_banheiro: { w: 1, h: 1 }, banheira: { w: 2, h: 1 },
     sinuca: { w: 4, h: 2 }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
     churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
     arbusto: { w: 1, h: 1 }, varal: { w: 3, h: 1 }, cerca: { w: 1, h: 1 }, cerca_v: { w: 1, h: 1 }, capacho: { w: 1, h: 1, onde: 'tapete' },
   };
+
+  // Estes também têm as 4 posições (a mesma lista está em GIRAM, no arte/moveis.py).
+  for (const t of 'cama cama_casal criado_mudo guarda_roupa escrivaninha mesa_pc mesa_centro tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cachorro cooler rede beliche comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria telescopio cavalete urso gato bicicleta skate barraca esteira trofeus tapete_m tapete_g tapete_felpudo tapete_arco tapete_gato'.split(' ')) MOVEIS[t].giros = 1;
 
   const CORES = ['#d9534a', '#e98a3c', '#e8bd45', '#5da862', '#3fa7a3', '#4a7fd0', '#8a62c4', '#e07fa6', '#8d8794', '#e6dcc8'];
   const PISOS = { pis_madeira: 'Madeira', pis_taco: 'Taco', pis_carpete: 'Carpete', pis_xadrez: 'Ladrilho', pis_jogos: 'Neon' };
@@ -118,14 +122,24 @@ globalThis.Casa = (() => {
   // ── Planta ─────────────────────────────────────────────────────────────────
   // Linhas: 0-1 parede | 2-8 cômodos de cima | 9-10 parede | 11-13 corredor | 14-15 parede |
   // 16-22 cômodos de baixo | 23-24 parede de fora. Os quartos crescem para a direita, em
-  // pares (um em cima, um embaixo), conforme entram moradores.
+  // pares (um em cima, um embaixo), conforme entram moradores. A sala de jogos e o cinema
+  // também crescem, e empurram os quartos para a direita.
   const ALTURA = 25;
-  const QX = 45; // coluna do primeiro quarto
   const QW = 8;
   const QH = 7;
   const PORTA_Q = 3; // a porta do quarto, contando da esquerda dele
   const MIN_QUARTOS = 4;
   const MAX_ITENS = 40;
+
+  // Lan house: duas fileiras frente a frente, uma mesa por morador (mesa n = quarto n). A cada
+  // 5 pares há um vão para passar.
+  const LAN_X = 38;
+  const MIN_PARES = 3;
+  function mesaDoQuarto(n) {
+    const par = n >> 1;
+    const x = LAN_X + par * 2 + Math.floor(par / 5);
+    return n % 2 ? { n, x, y: 6, cadeira: 7, placa: 8.25 } : { n, x, y: 5, cadeira: 4, placa: 4.95 };
+  }
 
   const COMUNS = [
     { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 22, aberto: true, piso: 'pis_grama' },
@@ -151,11 +165,9 @@ globalThis.Casa = (() => {
     // Banheiro
     ['vaso', 25, 16], ['pia_banheiro', 29, 16], ['espelho', 29, 16], ['banheira', 28, 20], ['tapete_m', 25, 19, 0, 4], ['planta', 25, 22],
     // Sala de jogos
-    ['fliper1', 31, 2], ['fliper2', 32, 2], ['neon', 34, 2], ['poster3', 38, 2], ['dardos', 39, 2], ['mesa_pc', 40, 2], ['mesa_pc', 42, 2],
-    ['cadeira_gamer', 40, 3, 2, 0], ['cadeira_gamer', 42, 3, 2, 5], ['sinuca', 32, 5], ['pebolim', 40, 6], ['puff', 43, 8, 0, 2], ['puff', 31, 8, 0, 3],
+    ['fliper1', 31, 2], ['fliper2', 32, 2], ['neon', 34, 2], ['sinuca', 32, 4], ['pebolim', 32, 7], ['puff', 31, 8, 0, 3],
     // Cinema
-    ['telao', 36, 16], ['pipoqueira', 43, 17], ['planta', 34, 16], ['puff', 33, 22, 0, 6], ['puff', 31, 21, 0, 0],
-    ...[19, 21].flatMap((y) => [36, 37, 38, 39, 40, 41, 42].map((x) => ['cadeira_cinema', x, y, 2])),
+    ['planta', 34, 16], ['puff', 33, 22, 0, 6], ['puff', 31, 21, 0, 0],
     // Corredor
     ['mural', 24, 11], ['quadro', 28, 11], ['relogio', 32, 11], ['poster1', 41, 11], ['planta', 30, 11], ['coqueirinho', 43, 11], ['quadro', 15, 11],
     // Quintal
@@ -178,9 +190,9 @@ globalThis.Casa = (() => {
 
   const colunas = (quartos) => Math.ceil(Math.max(MIN_QUARTOS, ...quartos.map((q) => q.n + 1)) / 2);
 
-  function comodoDoQuarto(n) {
+  function comodoDoQuarto(n, qx) {
     const embaixo = n % 2;
-    const x = QX + (n >> 1) * (QW + 1);
+    const x = qx + (n >> 1) * (QW + 1);
     return { id: 'q' + n, n, x, y: embaixo ? 16 : 2, w: QW, h: QH, porta: { x: x + PORTA_Q, y: embaixo ? 14 : 9, w: 1 } };
   }
 
@@ -193,15 +205,40 @@ globalThis.Casa = (() => {
   // quartos: [{ n, dono, nome, trancado, decor }] dos moradores. Devolve a casa montada.
   function montar(quartos = []) {
     const cols = colunas(quartos);
-    const largura = QX + cols * (QW + 1);
+    const pares = Math.max(MIN_PARES, cols);
+    const fim = mesaDoQuarto(pares * 2 - 1).x + 2; // primeira coluna livre depois das mesas
+    const qx = fim + 2; // coluna do primeiro quarto
+    const largura = qx + cols * (QW + 1);
     const porN = new Map(quartos.map((q) => [q.n, q]));
-    const comodos = COMUNS.map((c) => (c.id === 'corredor' ? { ...c, w: largura - 1 - c.x } : c));
+    const comodos = COMUNS.map((c) => {
+      if (c.id === 'corredor') return { ...c, w: largura - 1 - c.x };
+      return ['jogos', 'cinema'].includes(c.id) ? { ...c, w: fim + 1 - c.x } : c;
+    });
     const itens = DECORACAO.map(([t, x, y, g = 0, c = 0]) => ({ t, x, y, g, c }));
+    const por = (t, x, y, g = 0, c = 0) => itens.push({ t, x, y, g, c });
+    const mesas = [];
+    for (let n = 0; n < pares * 2; n++) {
+      const m = mesaDoQuarto(n);
+      const q = porN.get(n);
+      const cor = (n * 3 + 1) % CORES.length;
+      mesas.push({ ...m, dono: q?.dono || null, nome: q?.nome || null });
+      por(n % 2 ? 'mesa_lan' : 'mesa_lan_costas', m.x, m.y, 0, cor);
+      por('cadeira_gamer', m.x, m.cadeira, n % 2 ? 2 : 0, cor);
+    }
+    const meio = Math.floor((LAN_X + fim) / 2);
+    por('tv_parede', meio - 1, 2);
+    por('poster3', LAN_X, 2);
+    por('dardos', fim - 1, 2);
+    por('puff', fim, 8, 0, 2);
+    // Cinema: o telão fica no meio das poltronas, que enchem a largura da sala
+    por('telao', Math.floor((36 + fim) / 2) - 3, 16);
+    por('pipoqueira', fim, 17);
+    for (const y of [19, 21]) for (let x = 36; x < fim; x++) por('cadeira_cinema', x, y, 2);
     itens.push({ t: 'coqueirinho', x: largura - 2, y: 12, g: 0, c: 0 });
     for (let n = 0; n < cols * 2; n++) {
       const q = porN.get(n);
       const decor = q ? q.decor || decorPadrao(n) : { parede: 'par_lisa', cor: 9, piso: 'pis_madeira', itens: [] };
-      const c = { ...comodoDoQuarto(n), dono: q?.dono || null, trancado: !!q?.trancado, nome: q ? `Quarto de ${q.nome}` : 'Quarto vago', piso: decor.piso, parede: decor.parede, cor: decor.cor };
+      const c = { ...comodoDoQuarto(n, qx), dono: q?.dono || null, trancado: !!q?.trancado, nome: q ? `Quarto de ${q.nome}` : 'Quarto vago', piso: decor.piso, parede: decor.parede, cor: decor.cor };
       comodos.push(c);
       itens.push({ t: 'capacho', x: c.porta.x, y: n % 2 ? 13 : 11, g: 0, c: 0 });
       for (const i of decor.itens) itens.push({ ...i, x: c.x + i.x, y: c.y + Math.max(0, i.y), quarto: n });
@@ -226,7 +263,7 @@ globalThis.Casa = (() => {
         else solido[y * largura + x] = 1;
       }
     }
-    return { largura, altura: ALTURA, comodos, itens, solido, zona, assento, porId: new Map(comodos.map((c) => [c.id, c])) };
+    return { largura, altura: ALTURA, qx, mesas, comodos, itens, solido, zona, assento, porId: new Map(comodos.map((c) => [c.id, c])) };
   }
 
   const dentro = (p, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < p.largura && y < p.altura;
@@ -235,9 +272,18 @@ globalThis.Casa = (() => {
   const naAgua = (x, y) => x >= 2 && x <= 6 && y >= 4 && y <= 7;
 
   // Posição inicial: dentro do próprio quarto, ao lado da porta.
-  function inicio(n) {
-    const c = comodoDoQuarto(n);
+  function inicio(p, n) {
+    const c = p.porId.get('q' + n);
     return { x: c.porta.x, y: n % 2 ? c.y : c.y + QH - 1, d: n % 2 ? 0 : 2 };
+  }
+
+  // A casa cresceu ou encolheu: onde fica agora quem estava em "pos"? Quem estava do lado dos
+  // quartos anda junto com eles. null = o lugar não existe mais.
+  function acompanhar(antes, depois, pos) {
+    if (!antes || antes.qx === depois.qx) return pos;
+    const novo = pos.x >= antes.qx - 1 ? { ...pos, x: pos.x + depois.qx - antes.qx } : pos;
+    const z = zonaEm(depois, novo.x, novo.y);
+    return z && z === zonaEm(antes, pos.x, pos.y) && livre(depois, novo.x, novo.y) ? novo : null;
   }
 
   // Posso entrar na zona? Quarto trancado só abre para o dono (ou quem ele deixou).
@@ -352,7 +398,7 @@ globalThis.Casa = (() => {
 
   return {
     MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
-    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, comodoDoQuarto,
+    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, mesaDoQuarto, acompanhar,
     limparAvatar, avatarPadrao, cabe, limparDecor,
   };
 })();

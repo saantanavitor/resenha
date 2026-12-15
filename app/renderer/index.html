@@ -55,7 +55,7 @@
         <input id="tvLink" placeholder="Cole um link do YouTube" autocomplete="off" aria-label="Link do YouTube">
         <button class="btn">Pôr na fila</button>
       </form>
-      <ol class="tv-fila" id="tvFila"></ol>
+      <div class="tv-lista" id="tvFila"></div>
     </section>
 
     <!-- Decoração do quarto -->
@@ -69,8 +69,14 @@
       <div class="dec-itens" id="decItens"></div>
       <div class="dec-linha"><span>Cor</span><div class="cores" id="decCorItem"></div></div>
       <p class="dica" id="decDica"></p>
-      <div class="linha"><button class="btn small secundario" id="decPadrao">Voltar ao padrão</button><span class="espaco"></span><button class="btn" id="decSalvar">Salvar</button></div>
+      <div class="linha"><button class="btn small secundario" id="decDesfazer">Desfazer</button><button class="btn small secundario" id="decPadrao">Voltar ao padrão</button><span class="espaco"></span><button class="btn" id="decSalvar">Salvar</button></div>
     </section>
+
+    <!-- Botões em cima do móvel selecionado -->
+    <div class="dec-barra" id="decBarra" hidden>
+      <button id="decGirar"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8 M21 3v5h-5" /></svg><span>Girar</span><kbd>R</kbd></button>
+      <button id="decExcluir" class="perigo"><svg viewBox="0 0 24 24"><path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5" /></svg><span>Excluir</span><kbd>Del</kbd></button>
+    </div>
 
     <!-- Porta de casa -->
     <section class="portaria" id="portaria" hidden>
@@ -107,7 +113,7 @@
       <button class="dk" id="btnQuarto" title="Meu quarto">
         <svg viewBox="0 0 24 24"><path d="M3 19v-9 M3 16h18v3 M21 16v-3a3 3 0 0 0-3-3h-7v6 M7 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" /></svg><span>Meu quarto</span></button>
       <button class="dk" id="btnConfig" title="Configurações">
-        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M12 2v3 M12 19v3 M2 12h3 M19 12h3 M4.9 4.9l2.1 2.1 M17 17l2.1 2.1 M4.9 19.1L7 17 M17 7l2.1-2.1" /></svg><span>Ajustes</span></button>
+        <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Ajustes</span></button>
       <button class="dk perigo" id="btnSairVoz" title="Sair de casa">
         <svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5 M3 12h11 M10 8l4 4-4 4" /></svg><span>Sair</span></button>
     </nav>
@@ -134,11 +140,13 @@
 
 <!-- Modal: visual do personagem -->
 <div class="modal" id="modalAvatar" hidden>
-  <div class="modal-caixa larga">
+  <div class="modal-caixa larga av-caixa">
     <h2>Meu visual</h2>
     <div class="av-editor">
-      <div class="av-previa"><canvas id="avPrevia" width="48" height="60"></canvas><button class="btn small secundario" id="avSorte">Sortear</button></div>
-      <div>
+      <div class="av-previa"><canvas id="avPrevia" width="48" height="60" title="Arraste para girar"></canvas>
+        <div class="av-giro"><button id="avEsq" title="Girar para a esquerda" aria-label="Girar para a esquerda">‹</button><span id="avLado"></span><button id="avDir" title="Girar para a direita" aria-label="Girar para a direita">›</button></div>
+        <button class="btn small secundario" id="avSorte">Sortear</button></div>
+      <div class="av-lado">
         <div class="abas"><button class="aba" data-visual="rosto">Rosto e cabelo</button><button class="aba" data-visual="roupas">Roupas</button></div>
         <div id="avOpcoes"></div>
       </div>

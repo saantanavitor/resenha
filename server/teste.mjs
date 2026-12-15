@@ -44,18 +44,18 @@ a.enviar({ type: 'casa-entrar' });
 b.enviar({ type: 'casa-entrar' });
 a.pos = (await b.espera('membro', (m) => m.membro.id === a.id && m.membro.casa)).membro.casa;
 b.pos = (await a.espera('membro', (m) => m.membro.id === b.id && m.membro.casa)).membro.casa;
-assert.deepEqual(a.pos, Casa.inicio(0));
+assert.deepEqual(a.pos, Casa.inicio(a.planta, 0));
 
 // Passo válido chega no outro; pulo é recusado e devolvido
 a.andar([{ x: a.pos.x - 1, y: a.pos.y }]);
-assert.equal((await b.espera('m')).x, Casa.inicio(0).x - 1);
+assert.equal((await b.espera('m')).x, Casa.inicio(a.planta, 0).x - 1);
 a.enviar({ type: 'm', x: 5, y: 12, d: 0 });
 assert.equal((await a.espera('m', (m) => m.volta)).x, a.pos.x);
 
 // Quarto trancado: não entra sem o dono deixar
 a.enviar({ type: 'quarto-trancar', trancado: true });
 await b.espera('quartos', (m) => m.quartos[0].trancado);
-const porta = Casa.comodoDoQuarto(0).porta;
+const porta = a.planta.porId.get('q0').porta;
 b.ir(porta.x, porta.y + 2);
 b.enviar({ type: 'm', x: porta.x, y: porta.y + 1, d: 2 }); // nem no vão da porta
 assert.equal((await b.espera('m', (m) => m.volta)).y, porta.y + 2, 'entrou em quarto trancado');
@@ -100,6 +100,26 @@ assert.deepEqual([q.parede, q.piso, q.itens.length], ['par_lisa', 'pis_taco', 1]
 const sala = init.canais.find((c) => c.tipo === 'voz');
 b.enviar({ type: 'voz-entrar', canal: sala.id });
 assert.equal((await a.espera('membro', (m) => m.membro.voz === sala.id)).membro.casa, null);
+
+// Morador novo: a casa cresce (mesas e quartos) e quem está no quarto anda junto com ele
+const largura = a.planta.largura;
+const qx = a.planta.qx;
+for (let n = 2; n < 8; n++) {
+  const quartos = Array.from({ length: n }, (_, i) => ({ n: i, dono: 'm' + i, nome: 'M' + i }));
+  const p = Casa.montar(quartos);
+  assert.equal(p.mesas.filter((m) => m.dono).length, n, 'cada morador tem a sua mesa');
+  for (const q of quartos) {
+    const alvo = Casa.mesaDoQuarto(q.n);
+    const fim = Casa.caminho(p, Casa.inicio(p, q.n), { x: alvo.x, y: alvo.cadeira }).pop();
+    assert.deepEqual(fim, { x: alvo.x, y: alvo.cadeira }, 'dá para chegar na mesa ' + q.n);
+  }
+}
+const p50 = Casa.montar(Array.from({ length: 50 }, (_, i) => ({ n: i, dono: 'm' + i, nome: 'M' + i })));
+assert.ok(p50.qx > qx && p50.largura > largura);
+const eu = Casa.inicio(a.planta, 0);
+assert.deepEqual(Casa.acompanhar(a.planta, p50, eu), Casa.inicio(p50, 0));
+assert.deepEqual(Casa.acompanhar(p50, a.planta, Casa.inicio(p50, 49)), null);
+assert.deepEqual(Casa.acompanhar(a.planta, p50, { x: 20, y: 5, d: 0 }), { x: 20, y: 5, d: 0 });
 
 // Expulsar libera o quarto
 a.enviar({ type: 'expulsar', membro: b.id });

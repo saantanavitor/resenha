@@ -63,9 +63,14 @@ class Malha:
 ITENS = {}
 
 
+# Móveis do quarto que também giram (a mesma lista está no app/renderer/casa.js).
+GIRAM = set('''cama cama_casal criado_mudo guarda_roupa escrivaninha mesa_pc mesa_centro tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cachorro cooler rede beliche comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria telescopio cavalete urso gato bicicleta skate barraca esteira trofeus tapete_m tapete_g tapete_felpudo tapete_arco tapete_gato'''.split())
+
+
 def item(nome, w, h, giros=1, **extra):
     """Registra um sprite com base de w x h ladrilhos; giros=4 cria nome_0..nome_3
     (frente para baixo, esquerda, cima, direita)."""
+    giros = 4 if nome in GIRAM else giros
     def deco(fn):
         for g in range(giros):
             m = Malha()
@@ -496,6 +501,46 @@ def _(m):
     m.caixa(33, 9, 20, 4, 5, 1.5, 'branco')
     m.caixa(54, 12, 20, 8, 15, 20, 'preto')
     m.caixa(56, 11, 23, 4, 1, 14, 'ciano')
+
+
+def mesa_lan(m, costas):
+    """Mesa da lan house; costas = quem joga está do outro lado, de frente para a câmera."""
+    def cx(x, y, z, w, d, h, *mat):
+        m.caixa(x, 32 - y - d if costas else y, z, w, d, h, *mat)
+    for x in (2, 58):
+        cx(x, 4, 0, 4, 25, 17, 'preto')
+    cx(0, 2, 17, 64, 29, 3, 'preto')
+    cx(0, 1, 18, 64, 1, 1.5, 'tinta_clara')  # fita de LED na borda
+    cx(0, 31, 18, 64, 1, 1.5, 'tinta_clara')
+    cx(2, 4, 20, 28, 9, .5, 'tinta')  # mousepad
+    cx(4, 5, 20.5, 17, 6, 1.5, 'preto')
+    cx(5, 6, 22, 15, 4, .4, 'branco')
+    cx(24, 7, 20.5, 3, 4, 1.5, 'branco')
+    cx(13, 16, 20, 8, 6, 1.5, 'preto')  # monitor
+    cx(15.5, 18, 20, 3, 2, 6, 'preto')
+    cx(1, 15, 25, 31, 3, 19, 'preto')
+    cx(3, 14, 27, 27, 1, 15, 'ceu')  # o jogo na tela
+    cx(3, 13.8, 27, 27, 1, 5, 'folha')
+    cx(8, 13.6, 27, 4, 1, 9, 'tijolo')
+    cx(21, 13.6, 32, 5, 1, 3, 'espuma')
+    cx(14, 13.4, 33, 1, 1, 3, 'vermelho')
+    cx(13, 13.4, 34, 3, 1, 1, 'vermelho')
+    cx(10, 18, 31, 13, .6, 7, 'tinta')  # logo atrás do monitor
+    cx(40, 8, 20, 14, 20, 22, 'preto')  # gabinete
+    for z in (23, 30):
+        cx(43, 7.4, z, 8, .6, 5, 'tinta_clara')
+        cx(43, 28, z, 8, .6, 5, 'tinta_clara')
+    cx(57, 8, 20, 4, 4, 6, 'vermelho')  # latinha
+
+
+@item('mesa_lan', 2, 1)
+def _(m):
+    mesa_lan(m, False)
+
+
+@item('mesa_lan_costas', 2, 1)
+def _(m):
+    mesa_lan(m, True)
 
 
 @item('cadeira_gamer', 1, 1, 4)
