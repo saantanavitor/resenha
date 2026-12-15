@@ -4,3 +4,5 @@ dist/
 .dev.vars
 app/build/icon-preview.png
 app/native/bin/
+arte/saida/
+__pycache__/

@@ -1,0 +1,322 @@
+// A república: planta da casa, móveis, colisão e quem ouve quem.
+//
+// O app e o servidor usam este MESMO arquivo: app/renderer/casa.js e server/src/casa.js são
+// cópias idênticas (rode "npm run casa" em app/ depois de mexer). Tudo é medido em ladrilhos.
+globalThis.Casa = (() => {
+  // ── Móveis ─────────────────────────────────────────────────────────────────
+  // w, h: base em ladrilhos. giros: tem 4 posições. senta: dá para sentar (não bloqueia).
+  // onde: 'chao' (padrão) | 'tapete' | 'parede'. q: pode ser usado para decorar o quarto.
+  const MOVEIS = {
+    cama: { nome: 'Cama de solteiro', w: 1, h: 2, senta: 1, tinta: 1, q: 1 },
+    cama_casal: { nome: 'Cama de casal', w: 2, h: 2, senta: 1, tinta: 1, q: 1 },
+    criado_mudo: { nome: 'Criado-mudo', w: 1, h: 1, q: 1 },
+    guarda_roupa: { nome: 'Guarda-roupa', w: 2, h: 1, q: 1, uso: 'avatar' },
+    escrivaninha: { nome: 'Escrivaninha', w: 2, h: 1, q: 1, uso: 'tv' },
+    mesa_pc: { nome: 'PC gamer', w: 2, h: 1, q: 1, uso: 'tv' },
+    cadeira_gamer: { nome: 'Cadeira gamer', w: 1, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
+    cadeira: { nome: 'Cadeira', w: 1, h: 1, giros: 1, senta: 1, q: 1 },
+    sofa3: { nome: 'Sofá grande', w: 3, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
+    sofa2: { nome: 'Sofá', w: 2, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
+    poltrona: { nome: 'Poltrona', w: 1, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
+    puff: { nome: 'Puff', w: 1, h: 1, senta: 1, tinta: 1, q: 1 },
+    mesa_centro: { nome: 'Mesa de centro', w: 2, h: 1, q: 1 },
+    tv: { nome: 'TV', w: 3, h: 1, q: 1, uso: 'tv' },
+    tv_pequena: { nome: 'TV de tubo', w: 1, h: 1, q: 1, uso: 'tv' },
+    caixa_som: { nome: 'Caixa de som', w: 1, h: 1, q: 1, uso: 'tv' },
+    estante: { nome: 'Estante', w: 2, h: 1, q: 1 },
+    violao: { nome: 'Violão', w: 1, h: 1, q: 1 },
+    teclado: { nome: 'Teclado', w: 2, h: 1, q: 1 },
+    halteres: { nome: 'Halteres', w: 1, h: 1, q: 1 },
+    fliper1: { nome: 'Fliperama vermelho', w: 1, h: 1, q: 1 },
+    fliper2: { nome: 'Fliperama azul', w: 1, h: 1, q: 1 },
+    cachorro: { nome: 'Caramelo', w: 1, h: 1, q: 1 },
+    planta: { nome: 'Planta', w: 1, h: 1, q: 1 },
+    coqueirinho: { nome: 'Coqueirinho', w: 1, h: 1, q: 1 },
+    abajur: { nome: 'Abajur', w: 1, h: 1, q: 1 },
+    lixeira: { nome: 'Lixeira', w: 1, h: 1, q: 1 },
+    cooler: { nome: 'Cooler', w: 1, h: 1, q: 1 },
+    cadeira_bar: { nome: 'Cadeira de bar', w: 1, h: 1, giros: 1, senta: 1, q: 1 },
+    mesa_bar: { nome: 'Mesa de bar', w: 1, h: 1, q: 1 },
+    rede: { nome: 'Rede', w: 3, h: 1, senta: 1, tinta: 1, q: 1 },
+    tapete_r: { nome: 'Tapete redondo', w: 3, h: 3, onde: 'tapete', tinta: 1, q: 1 },
+    tapete_m: { nome: 'Tapete', w: 3, h: 2, onde: 'tapete', tinta: 1, q: 1 },
+    tapete_g: { nome: 'Tapetão', w: 6, h: 3, onde: 'tapete', tinta: 1, q: 1 },
+    janela: { nome: 'Janela', w: 2, h: 0, onde: 'parede', q: 1 },
+    quadro: { nome: 'Quadro', w: 1, h: 0, onde: 'parede', q: 1 },
+    poster1: { nome: 'Pôster roxo', w: 1, h: 0, onde: 'parede', q: 1 },
+    poster2: { nome: 'Pôster vermelho', w: 1, h: 0, onde: 'parede', q: 1 },
+    poster3: { nome: 'Pôster azul', w: 1, h: 0, onde: 'parede', q: 1 },
+    bandeira: { nome: 'Bandeira', w: 2, h: 0, onde: 'parede', q: 1 },
+    prateleira: { nome: 'Prateleira', w: 2, h: 0, onde: 'parede', q: 1 },
+    luzes: { nome: 'Pisca-pisca', w: 4, h: 0, onde: 'parede', q: 1 },
+    espelho: { nome: 'Espelho', w: 1, h: 0, onde: 'parede', q: 1 },
+    relogio: { nome: 'Relógio', w: 1, h: 0, onde: 'parede', q: 1 },
+    dardos: { nome: 'Alvo de dardos', w: 1, h: 0, onde: 'parede', q: 1 },
+    // Só nas áreas comuns
+    neon: { w: 4, h: 0, onde: 'parede' },
+    mural: { w: 2, h: 0, onde: 'parede', uso: 'chat' },
+    armario_par: { w: 2, h: 0, onde: 'parede' },
+    telao: { w: 7, h: 0, onde: 'parede', uso: 'tv' },
+    geladeira: { w: 1, h: 1 }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
+    mesa_jantar: { w: 3, h: 2, tinta: 1 }, vaso: { w: 1, h: 1, senta: 1 }, pia_banheiro: { w: 1, h: 1 }, banheira: { w: 2, h: 1 },
+    sinuca: { w: 4, h: 2 }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
+    churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
+    arbusto: { w: 1, h: 1 }, varal: { w: 3, h: 1 }, cerca: { w: 1, h: 1 }, cerca_v: { w: 1, h: 1 }, capacho: { w: 1, h: 1, onde: 'tapete' },
+  };
+
+  const CORES = ['#d9534a', '#e98a3c', '#e8bd45', '#5da862', '#3fa7a3', '#4a7fd0', '#8a62c4', '#e07fa6', '#8d8794', '#e6dcc8'];
+  const PISOS = { pis_madeira: 'Madeira', pis_taco: 'Taco', pis_carpete: 'Carpete', pis_xadrez: 'Ladrilho', pis_jogos: 'Neon' };
+  const PAREDES = { par_lisa: 'Lisa', par_listras: 'Listrada', par_tijolo: 'Tijolinho' };
+
+  const AVATAR = {
+    cabelo: ['careca', 'curto', 'topete', 'longo', 'cacheado', 'coque', 'moicano', 'bone', 'touca', 'tranca'],
+    acessorio: ['nenhum', 'oculos', 'escuros', 'headset', 'barba', 'chapeu', 'mochila'],
+    pele: ['#f6d0ae', '#e8b088', '#cf9064', '#a86b45', '#7c4a30', '#54311f'],
+    corCabelo: ['#2b2230', '#5a3424', '#94592f', '#d9a441', '#c8502f', '#a9a4b0', '#e678a8', '#4f7fd6', '#57a866'],
+    blusa: CORES,
+    calca: ['#3c4f7c', '#37323f', '#7a5a3c', '#8d8794', '#4c6b48', '#8c3f46'],
+    sapato: ['#efe9df', '#37323f', '#d5493f', '#4a7fd0', '#7d4a2c'],
+    extra: CORES, // boné, touca, fone, mochila
+  };
+
+  // ── Planta ─────────────────────────────────────────────────────────────────
+  // Linhas: 0-1 parede | 2-8 cômodos de cima | 9-10 parede | 11-13 corredor | 14-15 parede |
+  // 16-22 cômodos de baixo | 23-24 parede de fora. Os quartos crescem para a direita, em
+  // pares (um em cima, um embaixo), conforme entram moradores.
+  const ALTURA = 25;
+  const QX = 45; // coluna do primeiro quarto
+  const QW = 8;
+  const QH = 7;
+  const PORTA_Q = 3; // a porta do quarto, contando da esquerda dele
+  const MIN_QUARTOS = 4;
+  const MAX_ITENS = 40;
+
+  const COMUNS = [
+    { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 22, aberto: true, piso: 'pis_grama' },
+    { id: 'corredor', nome: 'Corredor', x: 13, y: 11, w: 0, h: 3, aberto: true, piso: 'pis_madeira', parede: 'par_listras', cor: 4 },
+    { id: 'sala', nome: 'Sala', x: 14, y: 2, w: 16, h: 7, piso: 'pis_madeira', parede: 'par_listras', cor: 4, porta: { x: 20, y: 9, w: 3 } },
+    { id: 'cozinha', nome: 'Cozinha', x: 14, y: 16, w: 10, h: 7, piso: 'pis_xadrez', parede: 'par_azulejo', porta: { x: 17, y: 14, w: 3 } },
+    { id: 'banheiro', nome: 'Banheiro', x: 25, y: 16, w: 5, h: 7, piso: 'pis_azulejo', parede: 'par_azulejo', porta: { x: 27, y: 14, w: 1 } },
+    { id: 'jogos', nome: 'Sala de jogos', x: 31, y: 2, w: 13, h: 7, piso: 'pis_jogos', parede: 'par_lisa', cor: 6, porta: { x: 36, y: 9, w: 3 } },
+    { id: 'cinema', nome: 'Cinema', x: 31, y: 16, w: 13, h: 7, piso: 'pis_carpete', parede: 'par_escura', porta: { x: 31, y: 14, w: 3 } },
+  ];
+
+  // [móvel, x, y, giro, cor]. Na parede, y é a primeira linha do chão abaixo dela.
+  const DECORACAO = [
+    // Sala
+    ['tapete_g', 18, 4, 0, 0], ['estante', 14, 2], ['estante', 16, 2], ['caixa_som', 19, 2], ['tv', 20, 2], ['caixa_som', 23, 2],
+    ['janela', 24, 2], ['bandeira', 26, 2], ['violao', 28, 2], ['planta', 29, 2], ['mesa_centro', 20, 4], ['sofa3', 20, 6, 2, 1],
+    ['poltrona', 18, 5, 3, 2], ['poltrona', 24, 5, 1, 2], ['sofa2', 27, 5, 1, 5], ['abajur', 14, 5], ['cachorro', 14, 8], ['puff', 16, 7, 0, 7],
+    ['coqueirinho', 29, 8],
+    // Cozinha
+    ['geladeira', 14, 16], ['fogao', 15, 16], ['lixeira', 16, 16], ['pia', 20, 16], ['filtro_barro', 22, 16], ['balcao', 23, 16],
+    ['armario_par', 20, 16], ['relogio', 23, 16], ['mesa_jantar', 17, 19, 0, 0], ['cadeira', 16, 19, 3], ['cadeira', 16, 20, 3], ['cadeira', 20, 19, 1],
+    ['cadeira', 20, 20, 1], ['cadeira', 18, 18, 0], ['cadeira', 18, 21, 2], ['planta', 14, 22], ['coqueirinho', 23, 22],
+    // Banheiro
+    ['vaso', 25, 16], ['pia_banheiro', 29, 16], ['espelho', 29, 16], ['banheira', 28, 20], ['tapete_m', 25, 19, 0, 4], ['planta', 25, 22],
+    // Sala de jogos
+    ['fliper1', 31, 2], ['fliper2', 32, 2], ['neon', 34, 2], ['poster3', 38, 2], ['dardos', 39, 2], ['mesa_pc', 40, 2], ['mesa_pc', 42, 2],
+    ['cadeira_gamer', 40, 3, 2, 0], ['cadeira_gamer', 42, 3, 2, 5], ['sinuca', 32, 5], ['pebolim', 40, 6], ['puff', 43, 8, 0, 2], ['puff', 31, 8, 0, 3],
+    // Cinema
+    ['telao', 36, 16], ['pipoqueira', 43, 17], ['planta', 34, 16], ['puff', 33, 22, 0, 6], ['puff', 31, 21, 0, 0],
+    ...[19, 21].flatMap((y) => [36, 37, 38, 39, 40, 41, 42].map((x) => ['cadeira_cinema', x, y, 2])),
+    // Corredor
+    ['mural', 24, 11], ['quadro', 28, 11], ['relogio', 32, 11], ['poster1', 41, 11], ['planta', 30, 11], ['coqueirinho', 43, 11], ['quadro', 15, 11],
+    // Quintal
+    ['piscina', 2, 4], ['boia', 3, 5], ['cadeira_bar', 8, 5, 1], ['cadeira_bar', 8, 7, 1], ['caixa_som', 8, 2], ['churrasqueira', 10, 2], ['cooler', 12, 2],
+    ['arbusto', 1, 2], ['arbusto', 2, 2], ['arbusto', 6, 2], ['varal', 2, 10], ['arvore', 1, 14], ['arvore', 10, 21], ['rede', 2, 20, 0, 5],
+    ['mesa_bar', 9, 16], ['cadeira_bar', 8, 16, 3], ['cadeira_bar', 10, 16, 1], ['cadeira_bar', 9, 15, 0], ['cadeira_bar', 9, 17, 2],
+    ['mesa_bar', 5, 16], ['cadeira_bar', 4, 16, 3], ['cadeira_bar', 6, 16, 1], ['cadeira_bar', 5, 17, 2], ['arbusto', 12, 23], ['arbusto', 7, 23], ['arbusto', 1, 23],
+  ];
+  const PEDRAS = [[6, 11, 8, 3], [7, 2, 6, 2], [8, 14, 4, 5]]; // caminho de pedra no quintal
+
+  const decorPadrao = (n) => ({
+    parede: ['par_lisa', 'par_listras'][n % 2],
+    cor: (n * 3 + 5) % CORES.length,
+    piso: ['pis_madeira', 'pis_taco'][(n >> 1) % 2],
+    itens: [
+      ['tapete_m', 2, 3, 0, (n * 3 + 1) % 10], ['cama_casal', 0, 0, 0, (n * 3) % 10], ['criado_mudo', 2, 0], ['guarda_roupa', 4, 0],
+      ['escrivaninha', 6, 0], ['cadeira', 6, 1, 2], ['planta', 0, 6], ['poltrona', 7, 4, 1, (n * 3 + 2) % 10], [`poster${(n % 3) + 1}`, 1, -1],
+    ].map(([t, x, y, g = 0, c = 0]) => ({ t, x, y, g, c })),
+  });
+
+  const colunas = (quartos) => Math.ceil(Math.max(MIN_QUARTOS, ...quartos.map((q) => q.n + 1)) / 2);
+
+  function comodoDoQuarto(n) {
+    const embaixo = n % 2;
+    const x = QX + (n >> 1) * (QW + 1);
+    return { id: 'q' + n, n, x, y: embaixo ? 16 : 2, w: QW, h: QH, porta: { x: x + PORTA_Q, y: embaixo ? 14 : 9, w: 1 } };
+  }
+
+  // Tamanho de um móvel já girado.
+  function base(t, g = 0) {
+    const m = MOVEIS[t];
+    return m.giros && g % 2 ? { w: m.h, h: m.w } : { w: m.w, h: m.h };
+  }
+
+  // quartos: [{ n, dono, nome, trancado, decor }] dos moradores. Devolve a casa montada.
+  function montar(quartos = []) {
+    const cols = colunas(quartos);
+    const largura = QX + cols * (QW + 1);
+    const porN = new Map(quartos.map((q) => [q.n, q]));
+    const comodos = COMUNS.map((c) => (c.id === 'corredor' ? { ...c, w: largura - 1 - c.x } : c));
+    const itens = DECORACAO.map(([t, x, y, g = 0, c = 0]) => ({ t, x, y, g, c }));
+    itens.push({ t: 'coqueirinho', x: largura - 2, y: 12, g: 0, c: 0 });
+    for (let n = 0; n < cols * 2; n++) {
+      const q = porN.get(n);
+      const decor = q ? q.decor || decorPadrao(n) : { parede: 'par_lisa', cor: 9, piso: 'pis_madeira', itens: [] };
+      const c = { ...comodoDoQuarto(n), dono: q?.dono || null, trancado: !!q?.trancado, nome: q ? `Quarto de ${q.nome}` : 'Quarto vago', piso: decor.piso, parede: decor.parede, cor: decor.cor };
+      comodos.push(c);
+      itens.push({ t: 'capacho', x: c.porta.x, y: n % 2 ? 13 : 11, g: 0, c: 0 });
+      for (const i of decor.itens) itens.push({ ...i, x: c.x + i.x, y: c.y + Math.max(0, i.y), quarto: n });
+    }
+
+    const solido = new Uint8Array(largura * ALTURA).fill(1);
+    const zona = new Array(largura * ALTURA).fill(null);
+    const assento = new Map(); // "x,y" -> giro
+    const abrir = (c, x0, y0, w, h) => {
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { solido[y * largura + x] = 0; zona[y * largura + x] = c.id; }
+    };
+    for (const c of comodos) abrir(c, c.x, c.y, c.w, c.h);
+    // O vão da porta conta como corredor: só se entra no cômodo ao passar dele.
+    const corredor = comodos.find((c) => c.id === 'corredor');
+    for (const c of comodos) if (c.porta) abrir(corredor, c.porta.x, c.porta.y, c.porta.w, 2);
+    for (const i of itens) {
+      const m = MOVEIS[i.t];
+      if (m.onde || m.livre) continue;
+      const { w, h } = base(i.t, i.g);
+      for (let y = i.y; y < i.y + h; y++) for (let x = i.x; x < i.x + w; x++) {
+        if (m.senta) assento.set(`${x},${y}`, i.g || 0);
+        else solido[y * largura + x] = 1;
+      }
+    }
+    return { largura, altura: ALTURA, comodos, itens, solido, zona, assento, porId: new Map(comodos.map((c) => [c.id, c])) };
+  }
+
+  const dentro = (p, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < p.largura && y < p.altura;
+  const livre = (p, x, y) => dentro(p, x, y) && !p.solido[y * p.largura + x];
+  const zonaEm = (p, x, y) => (dentro(p, x, y) ? p.zona[y * p.largura + x] : null);
+  const naAgua = (x, y) => x >= 2 && x <= 6 && y >= 4 && y <= 7;
+
+  // Posição inicial: dentro do próprio quarto, ao lado da porta.
+  function inicio(n) {
+    const c = comodoDoQuarto(n);
+    return { x: c.porta.x, y: n % 2 ? c.y : c.y + QH - 1, d: n % 2 ? 0 : 2 };
+  }
+
+  // Posso entrar na zona? Quarto trancado só abre para o dono (ou quem ele deixou).
+  function podeEntrar(p, id, membro, liberado) {
+    const c = p.porId.get(id);
+    return !!c && (!c.trancado || c.dono === membro || liberado === id);
+  }
+
+  // Um passo de "de" para (x, y). Porta trancada barra já no vão; quem está dentro pode sair.
+  function podePassar(p, de, x, y, membro, liberado) {
+    const zona = zonaEm(p, x, y);
+    const zonaDe = zonaEm(p, de.x, de.y);
+    if (zona !== zonaDe && !podeEntrar(p, zona, membro, liberado)) return false;
+    const vao = (a, b) => p.comodos.find((c) => c.trancado && c.porta && a >= c.porta.x && a < c.porta.x + c.porta.w && (b === c.porta.y || b === c.porta.y + 1));
+    const c = vao(x, y);
+    return !c || podeEntrar(p, c.id, membro, liberado) || zonaDe === c.id || vao(de.x, de.y) === c;
+  }
+
+  // Quanto a ouve b (0 a 1). Cômodo fechado: todo mundo se ouve. Corredor e quintal: por
+  // distância. De um cômodo para outro não passa nada.
+  function ouve(p, a, b) {
+    if (!a || !b) return 0;
+    const z = zonaEm(p, a.x, a.y);
+    if (!z || z !== zonaEm(p, b.x, b.y)) return 0;
+    if (!p.porId.get(z).aberto) return 1;
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    return Math.max(0, Math.min(1, (9 - d) / 6));
+  }
+
+  // Caminho mais curto até (x, y) ou até o ladrilho livre mais perto dele.
+  function caminho(p, de, para, entra = () => true) {
+    const w = p.largura;
+    const ini = de.y * w + de.x;
+    const antes = new Map([[ini, -1]]);
+    const fila = [ini];
+    let melhor = ini;
+    const dist = (i) => Math.abs((i % w) - para.x) + Math.abs(Math.floor(i / w) - para.y);
+    for (let k = 0; k < fila.length; k++) {
+      const i = fila[k];
+      if (dist(i) < dist(melhor)) melhor = i;
+      if (dist(i) === 0) break;
+      const x = i % w;
+      const y = Math.floor(i / w);
+      for (const [dx, dy] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
+        const j = (y + dy) * w + x + dx;
+        if (!livre(p, x + dx, y + dy) || antes.has(j) || !entra(x + dx, y + dy)) continue;
+        antes.set(j, i);
+        fila.push(j);
+      }
+    }
+    const passos = [];
+    for (let i = melhor; i !== ini; i = antes.get(i)) passos.unshift({ x: i % w, y: Math.floor(i / w) });
+    return passos;
+  }
+
+  // ── Validação do que vem de fora ───────────────────────────────────────────
+  const indice = (v, lista, padrao = 0) => (Number.isInteger(v) && v >= 0 && v < lista.length ? v : padrao);
+
+  function limparAvatar(a) {
+    const r = {};
+    for (const k of Object.keys(AVATAR)) r[k] = indice(a?.[k], AVATAR[k]);
+    return r;
+  }
+
+  // Avatar de quem ainda não escolheu: sempre o mesmo para a mesma pessoa.
+  function avatarPadrao(id) {
+    let s = 7;
+    for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
+    const r = {};
+    for (const k of Object.keys(AVATAR)) { s = (s * 1103515245 + 12345) >>> 0; r[k] = (s >>> 16) % AVATAR[k].length; }
+    return r;
+  }
+
+  // Cabe no quarto n, junto com os outros móveis?
+  function cabe(n, itens, novo) {
+    const m = MOVEIS[novo.t];
+    if (!m?.q) return false;
+    const { w, h } = base(novo.t, novo.g);
+    const toca = (a, aw, b, bw) => a < b + bw && b < a + aw;
+    if (novo.x < 0 || novo.x + w > QW) return false;
+    if (m.onde === 'parede') {
+      if (novo.y !== -1) return false;
+      if (n % 2 && toca(novo.x, w, PORTA_Q, 1)) return false; // a porta fica nessa parede
+      return !itens.some((i) => MOVEIS[i.t].onde === 'parede' && toca(novo.x, w, i.x, MOVEIS[i.t].w));
+    }
+    if (novo.y < 0 || novo.y + h > QH) return false;
+    if (m.onde === 'tapete') return true;
+    const py = n % 2 ? 0 : QH - 1;
+    if (toca(novo.x, w, PORTA_Q, 1) && toca(novo.y, h, py, 1)) return false;
+    return !itens.some((i) => {
+      if (MOVEIS[i.t].onde) return false;
+      const b = base(i.t, i.g);
+      return toca(novo.x, w, i.x, b.w) && toca(novo.y, h, i.y, b.h);
+    });
+  }
+
+  function limparDecor(n, d) {
+    const itens = [];
+    for (const i of Array.isArray(d?.itens) ? d.itens.slice(0, MAX_ITENS) : []) {
+      if (!i || !Object.hasOwn(MOVEIS, i.t) || !Number.isInteger(i.x) || !Number.isInteger(i.y)) continue;
+      const m = MOVEIS[i.t];
+      const novo = { t: i.t, x: i.x, y: i.y, g: m.giros ? indice(i.g, [0, 1, 2, 3]) : 0, c: m.tinta ? indice(i.c, CORES) : 0 };
+      if (cabe(n, itens, novo)) itens.push(novo);
+    }
+    return {
+      parede: Object.hasOwn(PAREDES, d?.parede) ? d.parede : 'par_lisa',
+      piso: Object.hasOwn(PISOS, d?.piso) ? d.piso : 'pis_madeira',
+      cor: indice(d?.cor, CORES),
+      itens,
+    };
+  }
+
+  return {
+    MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
+    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, comodoDoQuarto,
+    limparAvatar, avatarPadrao, cabe, limparDecor,
+  };
+})();

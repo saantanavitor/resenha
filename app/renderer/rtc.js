@@ -1,6 +1,8 @@
 // Voz e transmissão de tela, direto entre os PCs (WebRTC).
 //
-// Voz: cada par de pessoas na sala tem uma conexão só de áudio. Quem tem o menor id
+// Voz: cada par de pessoas na casa tem uma conexão só de áudio, que fica pronta o tempo todo.
+// O microfone só é enviado para quem está perto o bastante para ouvir (ver "alcance"): quem
+// está em outro cômodo não recebe nada, nem silenciado. Quem tem o menor id
 // inicia a conexão, o que evita os dois "ligarem" ao mesmo tempo. As vozes recebidas
 // passam por um mixer (WebAudio) com um volume por pessoa, que pode ir até 200%.
 // Tela: quem transmite abre uma conexão separada para cada pessoa que clica em "Assistir".
@@ -91,7 +93,7 @@ function nivelRms(an, buf) {
 }
 
 class Chamada {
-  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar, semP2P }) {
+  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar, semP2P, alcance, mesmoComodo }) {
     this.semP2P = !!semP2P;
     this.enviar = enviar; // (msg) => void, via WebSocket do grupo
     this.eu = eu;
@@ -99,6 +101,9 @@ class Chamada {
     this.aoMudar = aoMudar || (() => {});
     this.volumeDe = volumeDe || (() => ({ vol: 1, mudo: false })); // volume local de cada pessoa
     this.podeFalar = podeFalar || (() => true); // quem não pode falar não é tocado
+
+    this.alcance = alcance || (() => 1); // (id) => 0..1: quanto eu e essa pessoa nos ouvimos
+    this.mesmoComodo = mesmoComodo || (() => true); // só dá para assistir a tela de quem está no mesmo cômodo
 
     this.canal = null;
     this.mic = null;
@@ -130,7 +135,7 @@ class Chamada {
 
   // ── Entrar / sair da sala ──────────────────────────────────────────────────
 
-  async entrar(canalId, opcoesMic) {
+  async entrar(canalId, opcoesMic, aviso = {}) {
     this.canal = canalId;
     this.micPronto = abrirMic(opcoesMic).then((mic) => {
       this.usarMic(mic, opcoesMic);
@@ -142,7 +147,8 @@ class Chamada {
       this.canal = null;
       throw e;
     }
-    this.enviar({ type: 'voz-entrar', canal: canalId });
+    if (this.canal !== canalId) return; // saiu enquanto o microfone abria
+    this.enviar({ type: 'casa-entrar', ...aviso });
     this.iniciarDeteccaoFala();
     clearInterval(this.timerRelay);
     this.timerRelay = setInterval(() => this.atualizarRelay(), 1000);
@@ -164,9 +170,7 @@ class Chamada {
     if (!this.canal) return;
     const novo = await abrirMic(opcoesMic);
     const faixa = novo.stream.getAudioTracks()[0];
-    for (const { pc } of this.voz.values()) {
-      for (const s of pc.getSenders()) if (s.track?.kind === 'audio') await s.replaceTrack(faixa);
-    }
+    for (const v of this.voz.values()) if (v.enviando) await v.sender?.replaceTrack(faixa);
     const antigo = this.micObj;
     this.usarMic(novo, opcoesMic);
     this.micPronto = Promise.resolve(novo.stream);
@@ -210,7 +214,7 @@ class Chamada {
       if (!naSala.has(id) || !m.stream) this.pararDeAssistir(id, false);
     }
     for (const id of [...this.espectadores.keys()]) if (!naSala.has(id)) this.fecharEspectador(id);
-    for (const id of this.voz.keys()) this.aplicarVolume(id);
+    this.aplicarAlcance();
 
     // Sem permissão de falar: o próprio microfone fica fechado.
     this.semPermissaoFala = !this.podeFalar(this.eu);
@@ -225,6 +229,26 @@ class Chamada {
       }
       if (!this.voz.has(id) && this.eu < id) this.ligarVoz(id);
     }
+  }
+
+  // Alguém (ou eu) andou: abre ou fecha o envio da minha voz e ajusta o volume de cada um.
+  aplicarAlcance() {
+    if (!this.canal) return;
+    for (const [id, v] of this.voz) {
+      this.aplicarEnvio(id, v);
+      this.aplicarVolume(id);
+    }
+    for (const id of this.relay?.ganhos.keys() || []) if (!this.voz.has(id)) this.aplicarVolume(id);
+    if (this.relay) for (const id of [...this.relay.destinos]) if (!this.alcance(id)) this.relay.destinos.delete(id);
+    for (const id of [...this.assistindo.keys()]) if (!this.mesmoComodo(id)) this.pararDeAssistir(id);
+    for (const id of [...this.espectadores.keys()]) if (!this.mesmoComodo(id)) this.fecharEspectador(id);
+  }
+
+  aplicarEnvio(id, v) {
+    const enviar = this.alcance(id) > 0;
+    if (!v.sender || v.enviando === enviar) return;
+    v.enviando = enviar;
+    v.sender.replaceTrack(enviar ? this.mic?.getAudioTracks()[0] || null : null).catch(() => { v.enviando = null; });
   }
 
   // ── Voz ────────────────────────────────────────────────────────────────────
@@ -272,9 +296,12 @@ class Chamada {
   }
 
   async ligarVoz(id) {
-    const { pc } = this.criarVoz(id);
+    const v = this.criarVoz(id);
+    const { pc } = v;
     const mic = await this.micPronto;
-    for (const t of mic.getAudioTracks()) pc.addTrack(t, mic);
+    v.sender = pc.addTrack(mic.getAudioTracks()[0], mic);
+    v.enviando = true;
+    this.aplicarEnvio(id, v);
     await pc.setLocalDescription(await pc.createOffer());
     this.enviar({ type: 'sinal', para: id, dados: { k: 'voz', sdp: pc.localDescription } });
   }
@@ -316,7 +343,7 @@ class Chamada {
   // Volume local (só para mim) de uma pessoa: 0 a 2 (= 200%).
   aplicarVolume(id) {
     const { vol, mudo } = this.volumeDe(id);
-    const alvo = mudo || !this.podeFalar(id) ? 0 : Math.max(0, Math.min(2, vol));
+    const alvo = mudo || !this.podeFalar(id) ? 0 : Math.max(0, Math.min(2, vol)) * this.alcance(id);
     this.voz.get(id)?.ganho.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
     this.relay?.ganhos.get(id)?.gain.setTargetAtTime(alvo, this.ctx.currentTime, 0.02);
   }
@@ -327,7 +354,7 @@ class Chamada {
   // servidor; quem conectou direto sai do relay.
   atualizarRelay() {
     if (!this.canal || !this.mic) return;
-    const sem = new Set(this.semConexao());
+    const sem = new Set(this.semConexao().filter((id) => this.alcance(id) > 0));
     if (sem.size && !this.relay) this.relay = new RelayVoz(this);
     if (!this.relay) return;
     const antes = [...this.relay.destinos].sort().join();
@@ -376,10 +403,13 @@ class Chamada {
     if (!this.canal) return;
     if (sdp && sdp.type === 'offer') {
       this.fecharVoz(de);
-      const { pc } = this.criarVoz(de);
+      const v = this.criarVoz(de);
+      const { pc } = v;
       await pc.setRemoteDescription(sdp);
       const mic = await this.micPronto;
-      for (const t of mic.getAudioTracks()) pc.addTrack(t, mic);
+      v.sender = pc.addTrack(mic.getAudioTracks()[0], mic);
+      v.enviando = true;
+      this.aplicarEnvio(de, v);
       await pc.setLocalDescription(await pc.createAnswer());
       this.enviar({ type: 'sinal', para: de, dados: { k: 'voz', sdp: pc.localDescription } });
     } else if (sdp && sdp.type === 'answer') {
@@ -415,7 +445,7 @@ class Chamada {
 
   // som: { modo: 'nenhum' | 'sistema' | 'app', hwnd }
   async transmitir(fonteId, som, qualidade) {
-    if (!this.canal) throw new Error('Entre em uma sala de voz para transmitir.');
+    if (!this.canal) throw new Error('Entre em casa para transmitir.');
     this.pararTransmissao(false);
     this.qualidade = QUALIDADES[qualidade] || QUALIDADES['720p60'];
     const { width, height, fps } = this.qualidade;
@@ -467,7 +497,7 @@ class Chamada {
   }
 
   async adicionarEspectador(id) {
-    if (!this.tela || !this.membrosNaSala.has(id)) return;
+    if (!this.tela || !this.membrosNaSala.has(id) || !this.mesmoComodo(id)) return;
     this.fecharEspectador(id);
     const pc = this.novaPc();
     this.espectadores.set(id, pc);
@@ -576,7 +606,7 @@ class Chamada {
       for (const [id, an] of this.analisadores) {
         const silenciado = id === this.eu
           ? this.mudo || this.surdo || this.semPermissaoFala
-          : this.volumeDe(id).mudo || !this.podeFalar(id);
+          : this.volumeDe(id).mudo || !this.podeFalar(id) || !this.alcance(id);
         const limiar = id === this.eu ? this.limiarLocal || LIMIAR_FALA : LIMIAR_FALA;
         const fala = nivelRms(an, buf) > limiar && !silenciado;
         if (fala !== this.falando.has(id)) {

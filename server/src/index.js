@@ -4,6 +4,8 @@
 // conexões WebRTC (sinalização). Voz e vídeo NÃO passam por aqui: vão direto entre os PCs.
 
 import { DurableObject } from 'cloudflare:workers';
+import './casa.js'; // planta da casa, igual à do app (globalThis.Casa)
+import { PAGINA_TV } from './tv.js';
 import { P, TODAS, PADRAO_TODOS, ID_TODOS, permissoes, tem, posicaoMaxima, podeVerCanal } from './permissoes.js';
 
 const MAX_MEMBROS = 50;
@@ -14,6 +16,9 @@ const MENSAGENS_POR_CANAL = 5000;
 const HORA = 60 * 60 * 1000;
 const ENTRADAS_POR_IP_HORA = 3; // novos membros vindos do mesmo endereço
 const ENTRADAS_POR_GRUPO_HORA = 15; // novos membros no grupo todo
+const MAX_FILA_TV = 50;
+const EMOTES = 8;
+const { Casa } = globalThis;
 const CORES = ['#f47b67', '#f8a532', '#48b784', '#45a6d8', '#9b84ec', '#e776b5', '#e8c547', '#5ec4c4'];
 const ALFABETO = 'abcdefghjkmnpqrstuvwxyz23456789'; // sem caracteres ambíguos (0/o, 1/l/i)
 
@@ -85,6 +90,11 @@ export default {
 
     if (url.pathname === '/') return json({ app: 'resenha', ok: true });
 
+    // Player da TV da casa (YouTube precisa de uma página https como "dona" do vídeo).
+    if (url.pathname === '/tv') {
+      return new Response(PAGINA_TV, { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=300' } });
+    }
+
     if (url.pathname === '/api/grupos' && request.method === 'POST') {
       const body = await request.json().catch(() => ({}));
       const nomeGrupo = limpar(body.nomeGrupo, 40);
@@ -137,10 +147,18 @@ export class Grupo extends DurableObject {
       CREATE TABLE IF NOT EXISTS cargos (id TEXT PRIMARY KEY, nome TEXT, cor TEXT, perms INTEGER, posicao INTEGER);
       CREATE TABLE IF NOT EXISTS membro_cargos (membro TEXT, cargo TEXT, PRIMARY KEY (membro, cargo));
       CREATE TABLE IF NOT EXISTS entradas (ip TEXT, ts INTEGER);
+      CREATE TABLE IF NOT EXISTS tvs (zona TEXT PRIMARY KEY, dados TEXT);
     `);
     // Grupos criados antes dos cargos: adiciona as colunas de canal privado.
     for (const col of ['privado INTEGER DEFAULT 0', "cargos TEXT DEFAULT '[]'"]) {
       try { this.sql.exec(`ALTER TABLE canais ADD COLUMN ${col}`); } catch {}
+    }
+    // Grupos de antes da casa: cada membro ganha quarto, avatar e decoração.
+    for (const col of ['quarto INTEGER', 'avatar TEXT', 'decor TEXT', 'trancado INTEGER DEFAULT 0']) {
+      try { this.sql.exec(`ALTER TABLE membros ADD COLUMN ${col}`); } catch {}
+    }
+    for (const { id } of this.sql.exec('SELECT id FROM membros WHERE quarto IS NULL ORDER BY criado, rowid').toArray()) {
+      this.sql.exec('UPDATE membros SET quarto = ? WHERE id = ?', this.quartoVago(), id);
     }
     if (!this.sql.exec('SELECT 1 FROM cargos WHERE id = ?', ID_TODOS).toArray().length) {
       this.sql.exec('INSERT INTO cargos VALUES (?, ?, ?, ?, ?)', ID_TODOS, '@todos', null, PADRAO_TODOS, 0);
@@ -187,6 +205,7 @@ export class Grupo extends DurableObject {
 
     const r = await this.novoMembro(nome);
     this.broadcast({ type: 'membro', membro: this.membroPublico(r.membro.id) });
+    this.enviarQuartos();
     return { convite: this.meta('convite'), nomeGrupo, ...r };
   }
 
@@ -195,8 +214,151 @@ export class Grupo extends DurableObject {
     const token = aleatorio(32);
     const total = this.sql.exec('SELECT COUNT(*) AS n FROM membros').one().n;
     const cor = CORES[total % CORES.length];
-    this.sql.exec('INSERT INTO membros VALUES (?, ?, ?, ?, ?)', id, nome, await sha256(token), cor, Date.now());
+    const hash = await sha256(token);
+    this.sql.exec('INSERT INTO membros (id, nome, token_hash, cor, criado, quarto) VALUES (?, ?, ?, ?, ?, ?)',
+      id, nome, hash, cor, Date.now(), this.quartoVago());
+    this.plantaAtual = null;
     return { membro: { id, nome, cor }, token };
+  }
+
+  // ── Casa ───────────────────────────────────────────────────────────────────
+
+  quartoVago() {
+    const usados = new Set(this.sql.exec('SELECT quarto FROM membros WHERE quarto IS NOT NULL').toArray().map((r) => r.quarto));
+    let n = 0;
+    while (usados.has(n)) n++;
+    return n;
+  }
+
+  quartos() {
+    return this.sql.exec('SELECT id, nome, quarto, trancado, decor FROM membros ORDER BY quarto').toArray()
+      .map((m) => ({ n: m.quarto, dono: m.id, nome: m.nome, trancado: !!m.trancado, decor: m.decor ? JSON.parse(m.decor) : null }));
+  }
+
+  // Planta montada fica em memória: andar pela casa não lê o banco.
+  planta() {
+    this.plantaAtual ||= Casa.montar(this.quartos());
+    return this.plantaAtual;
+  }
+
+  enviarQuartos() {
+    this.plantaAtual = null;
+    this.broadcast({ type: 'quartos', quartos: this.quartos() });
+    // Quem ficou dentro de um móvel novo ou de um quarto que sumiu volta para o seu quarto.
+    const p = this.planta();
+    for (const s of this.ctx.getWebSockets()) {
+      const a = s.deserializeAttachment();
+      if (a.casa && !Casa.livre(p, a.casa.x, a.casa.y)) this.moverPara(s, a, Casa.inicio(this.quartoDe(a.membro)));
+    }
+  }
+
+  quartoDe(membroId) {
+    return this.sql.exec('SELECT quarto FROM membros WHERE id = ?', membroId).toArray()[0]?.quarto ?? 0;
+  }
+
+  // Muda alguém de lugar por decisão do servidor ("volta" faz o app da pessoa obedecer).
+  moverPara(ws, att, pos) {
+    const antes = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
+    att.casa = pos;
+    ws.serializeAttachment(att);
+    this.broadcast({ type: 'm', id: att.membro, ...pos, volta: 1 });
+    this.ocupacaoTv(antes);
+    this.ocupacaoTv(Casa.zonaEm(this.planta(), pos.x, pos.y));
+  }
+
+  andar(ws, att, msg) {
+    const de = att.casa;
+    if (!de) return;
+    const p = this.planta();
+    const { x, y } = msg;
+    const d = [0, 1, 2, 3].includes(msg.d) ? msg.d : 0;
+    const zonaDe = Casa.zonaEm(p, de.x, de.y);
+    const zona = Casa.zonaEm(p, x, y);
+    const umPasso = Math.abs(x - de.x) + Math.abs(y - de.y) <= 1;
+    if (!umPasso || !Casa.livre(p, x, y) || !Casa.podePassar(p, de, x, y, att.membro, att.liberado)) {
+      ws.send(JSON.stringify({ type: 'm', id: att.membro, ...de, volta: 1 }));
+      return;
+    }
+    att.casa = { x, y, d };
+    ws.serializeAttachment(att);
+    this.broadcast({ type: 'm', id: att.membro, x, y, d }, ws);
+    if (zona !== zonaDe) {
+      this.ocupacaoTv(zonaDe);
+      this.ocupacaoTv(zona);
+    }
+  }
+
+  // ── TV (YouTube) de cada cômodo ────────────────────────────────────────────
+  // { fila: [{ k, id, titulo, quem }], tocando, pos, desde, auto }: o primeiro da fila é o
+  // que está passando; pos é o segundo do vídeo no instante "desde".
+
+  tvs() {
+    this.tvMapa ||= new Map(this.sql.exec('SELECT zona, dados FROM tvs').toArray().map((r) => [r.zona, JSON.parse(r.dados)]));
+    return this.tvMapa;
+  }
+
+  tvPublica(t) {
+    return { fila: t.fila, tocando: t.tocando, pos: t.tocando ? t.pos + (Date.now() - t.desde) / 1000 : t.pos };
+  }
+
+  salvarTv(zona, t) {
+    if (t.fila.length) {
+      this.tvs().set(zona, t);
+      this.sql.exec('INSERT INTO tvs VALUES (?, ?) ON CONFLICT (zona) DO UPDATE SET dados = excluded.dados', zona, JSON.stringify(t));
+    } else {
+      this.tvs().delete(zona);
+      this.sql.exec('DELETE FROM tvs WHERE zona = ?', zona);
+    }
+    this.broadcast({ type: 'tv', zona, tv: t.fila.length ? this.tvPublica(t) : null });
+  }
+
+  // O último a sair pausa a TV; o primeiro a entrar continua de onde parou.
+  ocupacaoTv(zona, ignorar) {
+    const t = zona && this.tvs().get(zona);
+    if (!t || (!t.tocando && !t.auto)) return;
+    const p = this.planta();
+    const temGente = this.ctx.getWebSockets().some((s) => {
+      const a = s !== ignorar && s.readyState === WebSocket.OPEN && s.deserializeAttachment();
+      return a && a.casa && Casa.zonaEm(p, a.casa.x, a.casa.y) === zona;
+    });
+    if (temGente && t.auto) this.salvarTv(zona, { ...t, auto: false, tocando: true, desde: Date.now() });
+    if (!temGente && t.tocando) this.salvarTv(zona, { ...t, pos: this.tvPublica(t).pos, tocando: false, auto: true });
+  }
+
+  async tv(att, msg, negar) {
+    const zona = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
+    if (!zona || zona === 'corredor') return negar('Entre em um cômodo para usar a TV.');
+    const agora = Date.now();
+    let t = this.tvs().get(zona) || { fila: [], tocando: true, pos: 0, desde: agora };
+    const pos = this.tvPublica(t).pos;
+    const tempo = Math.max(0, Number(msg.t) || 0);
+    const proximo = (fila) => ({ fila, tocando: true, pos: 0, desde: Date.now() });
+    const ehAtual = t.fila[0] && msg.k === t.fila[0].k;
+
+    switch (msg.acao) {
+      case 'por': {
+        const id = String(msg.video);
+        if (!/^[\w-]{11}$/.test(id)) return negar('Esse link não parece ser de um vídeo do YouTube.');
+        if (t.fila.length >= MAX_FILA_TV) return negar('A fila da TV está cheia.');
+        let titulo = 'Vídeo do YouTube';
+        try {
+          const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent('https://www.youtube.com/watch?v=' + id)}`,
+            { signal: AbortSignal.timeout(4000) });
+          if ([400, 401, 403, 404].includes(r.status)) return negar('Esse vídeo não existe ou o dono não deixa tocar fora do YouTube.');
+          if (r.ok) titulo = limpar((await r.json()).title, 120) || titulo;
+        } catch {} // sem título, mas toca
+        t = this.tvs().get(zona) || proximo([]); // pode ter mudado enquanto buscava o título
+        if (!t.fila.length) t = proximo([]);
+        return this.salvarTv(zona, { ...t, fila: [...t.fila, { k: aleatorio(6), id, titulo, quem: att.membro }] });
+      }
+      case 'pausar': return ehAtual && this.salvarTv(zona, { ...t, tocando: false, auto: false, pos });
+      case 'tocar': return ehAtual && this.salvarTv(zona, { ...t, tocando: true, auto: false, pos, desde: agora });
+      case 'ir': return ehAtual && this.salvarTv(zona, { ...t, pos: tempo, desde: agora });
+      // "k" evita pular dois quando vários apps avisam o fim do mesmo vídeo.
+      case 'pular': return ehAtual && this.salvarTv(zona, proximo(t.fila.slice(1)));
+      case 'tirar': return !ehAtual && this.salvarTv(zona, { ...t, fila: t.fila.filter((v) => v.k !== msg.k) });
+      case 'desligar': return this.salvarTv(zona, { ...t, fila: [] });
+    }
   }
 
   // ── WebSocket ──────────────────────────────────────────────────────────────
@@ -217,7 +379,7 @@ export class Grupo extends DurableObject {
 
     const [cliente, servidor] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(servidor, [membroId]);
-    servidor.serializeAttachment({ membro: membroId, voz: null, mudo: false, surdo: false, stream: false });
+    servidor.serializeAttachment({ membro: membroId, voz: null, mudo: false, surdo: false, stream: false, casa: null });
 
     const estado = this.estado();
     servidor.send(JSON.stringify({
@@ -227,6 +389,8 @@ export class Grupo extends DurableObject {
       cargos: estado.cargos,
       membros: this.todosMembros(),
       canais: this.canaisVisiveis(estado, membroId),
+      quartos: this.quartos(),
+      tvs: Object.fromEntries([...this.tvs()].map(([z, t]) => [z, this.tvPublica(t)])),
       iceServers: await iceServers(this.env),
     }));
     this.broadcastEstado(membroId);
@@ -238,6 +402,11 @@ export class Grupo extends DurableObject {
     try { msg = JSON.parse(raw); } catch { return; }
     const att = ws.deserializeAttachment();
     const eu = att.membro;
+
+    // Mensagens frequentes (passos e voz retransmitida): sem ler o banco.
+    if (msg.type === 'm') return this.andar(ws, att, msg);
+    if (msg.type === 'r') return this.repassarVoz(att, msg);
+
     const estado = this.estado();
     const pode = (perm) => tem(estado, eu, perm);
     const negar = (texto) => ws.send(JSON.stringify({ type: 'erro', mensagem: texto }));
@@ -287,13 +456,17 @@ export class Grupo extends DurableObject {
       case 'voz-entrar': {
         const canal = this.canal(msg.canal);
         if (!canal || canal.tipo !== 'voz' || !podeVerCanal(estado, eu, canal)) return;
-        Object.assign(att, { voz: canal.id, stream: false });
+        Object.assign(att, { voz: canal.id, stream: false, casa: null });
         break;
       }
 
-      case 'voz-sair':
-        Object.assign(att, { voz: null, stream: false });
+      case 'voz-sair': {
+        const zona = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
+        Object.assign(att, { voz: null, stream: false, casa: null });
+        ws.serializeAttachment(att);
+        this.ocupacaoTv(zona);
         break;
+      }
 
       case 'voz-estado':
         att.mudo = !!msg.mudo;
@@ -314,16 +487,72 @@ export class Grupo extends DurableObject {
         return;
       }
 
-      case 'r': {
-        // Voz retransmitida (Opus) quando a conexão direta entre duas pessoas falha.
-        // Só entre quem está na mesma sala, e pacotes pequenos.
-        if (!att.voz || typeof msg.d !== 'string' || msg.d.length > 4000) return;
-        for (const alvo of this.ctx.getWebSockets(String(msg.p))) {
-          if (alvo.deserializeAttachment().voz !== att.voz) continue;
-          alvo.send(JSON.stringify({ type: 'r', de: eu, d: msg.d }));
+      // ── Casa ──
+      case 'casa-entrar': {
+        // Volta para onde estava (queda de conexão) ou começa no próprio quarto.
+        const p = this.planta();
+        const { x, y } = msg.pos || {};
+        const volta = Casa.livre(p, x, y) && Casa.podeEntrar(p, Casa.zonaEm(p, x, y), eu);
+        const casa = volta ? { x, y, d: 0 } : Casa.inicio(this.quartoDe(eu));
+        Object.assign(att, { voz: 'casa', stream: false, casa, mudo: !!msg.mudo, surdo: !!msg.surdo });
+        ws.serializeAttachment(att);
+        this.ocupacaoTv(Casa.zonaEm(p, casa.x, casa.y));
+        break;
+      }
+
+      case 'avatar':
+        this.sql.exec('UPDATE membros SET avatar = ? WHERE id = ?', JSON.stringify(Casa.limparAvatar(msg.avatar)), eu);
+        break;
+
+      case 'emote':
+        if (!att.casa || !Number.isInteger(msg.e) || msg.e < 0 || msg.e >= EMOTES) return;
+        this.broadcast({ type: 'emote', id: eu, e: msg.e });
+        return;
+
+      case 'quarto-trancar':
+        this.sql.exec('UPDATE membros SET trancado = ? WHERE id = ?', msg.trancado ? 1 : 0, eu);
+        this.enviarQuartos();
+        return;
+
+      case 'quarto-decorar': {
+        const decor = msg.decor ? JSON.stringify(Casa.limparDecor(this.quartoDe(eu), msg.decor)) : null; // null = padrão
+        this.sql.exec('UPDATE membros SET decor = ? WHERE id = ?', decor, eu);
+        this.enviarQuartos();
+        return;
+      }
+
+      case 'quarto-bater': {
+        const c = this.planta().porId.get('q' + msg.quarto);
+        if (!att.casa || !c?.dono || c.dono === eu) return;
+        const donos = this.ctx.getWebSockets(c.dono).filter((s) => s.readyState === WebSocket.OPEN);
+        if (!donos.length) return negar('Ninguém atendeu: o dono do quarto não está online.');
+        for (const s of donos) s.send(JSON.stringify({ type: 'batida', de: eu }));
+        return;
+      }
+
+      case 'quarto-abrir': // deixa uma pessoa entrar no meu quarto trancado
+        for (const s of this.ctx.getWebSockets(String(msg.membro))) {
+          const a = s.deserializeAttachment();
+          a.liberado = 'q' + this.quartoDe(eu);
+          s.serializeAttachment(a);
+          s.send(JSON.stringify({ type: 'liberado', zona: a.liberado, por: eu }));
+        }
+        return;
+
+      case 'quarto-por-fora': {
+        const n = this.quartoDe(eu);
+        for (const s of this.ctx.getWebSockets(String(msg.membro))) {
+          const a = s.deserializeAttachment();
+          if (a.membro === eu || !a.casa || Casa.zonaEm(this.planta(), a.casa.x, a.casa.y) !== 'q' + n) continue;
+          if (a.liberado === 'q' + n) a.liberado = null;
+          this.moverPara(s, a, { x: Casa.comodoDoQuarto(n).porta.x, y: n % 2 ? 13 : 11, d: 0 });
         }
         return;
       }
+
+      case 'tv':
+        await this.tv(att, msg, negar);
+        return;
 
       // ── Canais ──
       case 'canal-criar': {
@@ -450,6 +679,7 @@ export class Grupo extends DurableObject {
           try { s.close(4002, 'Expulso do grupo'); } catch {}
         }
         this.broadcast({ type: 'membro-saiu', id: alvo });
+        this.enviarQuartos();
         return;
       }
 
@@ -486,9 +716,24 @@ export class Grupo extends DurableObject {
   }
 
   async webSocketClose(ws) {
-    const { membro } = ws.deserializeAttachment();
+    const { membro, casa } = ws.deserializeAttachment();
     // Espera o socket sair da lista antes de anunciar que a pessoa ficou offline.
-    queueMicrotask(() => this.broadcastEstado(membro, ws));
+    queueMicrotask(() => {
+      this.broadcastEstado(membro, ws);
+      if (casa) this.ocupacaoTv(Casa.zonaEm(this.planta(), casa.x, casa.y), ws);
+    });
+  }
+
+  // Voz retransmitida (Opus) quando a conexão direta entre duas pessoas falha.
+  // Só entre quem pode se ouvir, e pacotes pequenos.
+  repassarVoz(att, msg) {
+    if (!att.voz || typeof msg.d !== 'string' || msg.d.length > 4000) return;
+    for (const alvo of this.ctx.getWebSockets(String(msg.p))) {
+      const a = alvo.deserializeAttachment();
+      if (a.voz !== att.voz) continue;
+      if (att.voz === 'casa' && !Casa.ouve(this.planta(), att.casa, a.casa)) continue;
+      alvo.send(JSON.stringify({ type: 'r', de: att.membro, d: msg.d }));
+    }
   }
 
   async webSocketError(ws) {
@@ -517,7 +762,7 @@ export class Grupo extends DurableObject {
     for (const s of this.ctx.getWebSockets()) {
       const a = s.deserializeAttachment();
       let mudou = false;
-      if (a.voz && (!canais.has(a.voz) || !podeVerCanal(estado, a.membro, canais.get(a.voz)))) {
+      if (a.voz && a.voz !== 'casa' && (!canais.has(a.voz) || !podeVerCanal(estado, a.membro, canais.get(a.voz)))) {
         Object.assign(a, { voz: null, stream: false });
         mudou = true;
       }
@@ -578,9 +823,9 @@ export class Grupo extends DurableObject {
 
   estadoDe(membroId, ignorar) {
     const ws = this.ctx.getWebSockets(membroId).find((s) => s !== ignorar && s.readyState === WebSocket.OPEN);
-    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false };
-    const { voz, mudo, surdo, stream } = ws.deserializeAttachment();
-    return { online: true, voz, mudo, surdo, stream };
+    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null };
+    const { voz, mudo, surdo, stream, casa = null } = ws.deserializeAttachment();
+    return { online: true, voz, mudo, surdo, stream, casa };
   }
 
   cargosDe(membroId) {
@@ -588,15 +833,15 @@ export class Grupo extends DurableObject {
   }
 
   membroPublico(id, ignorar) {
-    const m = this.sql.exec('SELECT id, nome, cor FROM membros WHERE id = ?', id).toArray()[0];
-    return m ? { ...m, cargos: this.cargosDe(id), ...this.estadoDe(id, ignorar) } : null;
+    const m = this.sql.exec('SELECT id, nome, cor, quarto, avatar FROM membros WHERE id = ?', id).toArray()[0];
+    return m ? { ...m, avatar: m.avatar && JSON.parse(m.avatar), cargos: this.cargosDe(id), ...this.estadoDe(id, ignorar) } : null;
   }
 
   todosMembros() {
     return this.sql
-      .exec('SELECT id, nome, cor FROM membros ORDER BY criado')
+      .exec('SELECT id, nome, cor, quarto, avatar FROM membros ORDER BY criado')
       .toArray()
-      .map((m) => ({ ...m, cargos: this.cargosDe(m.id), ...this.estadoDe(m.id) }));
+      .map((m) => ({ ...m, avatar: m.avatar && JSON.parse(m.avatar), cargos: this.cargosDe(m.id), ...this.estadoDe(m.id) }));
   }
 
   broadcastEstado(membroId, ignorar) {

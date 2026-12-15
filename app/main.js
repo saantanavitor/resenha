@@ -28,11 +28,11 @@ function criarJanela() {
     height: 800,
     minWidth: 940,
     minHeight: 560,
-    backgroundColor: '#1a1b1e',
+    backgroundColor: '#2b1d2f',
     title: perfil ? `Resenha (perfil ${perfil})` : 'Resenha',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#141517', symbolColor: '#b5bac1', height: 32 },
+    titleBarOverlay: { color: '#2b1d2f', symbolColor: '#e6d3b8', height: 32 },
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -59,10 +59,11 @@ app.whenReady().then(() => {
   const ses = session.defaultSession;
 
   // Microfone, captura de tela e tela cheia liberados só para a nossa própria interface.
-  const nossa = (wc) => wc && wc.getURL().startsWith('file://');
+  // (o player do YouTube roda num iframe dentro dela e não pode herdar essas permissões).
+  const nossa = (wc, detalhes) => wc && wc.getURL().startsWith('file://') && detalhes?.isMainFrame !== false;
   const PERMITIDAS = ['media', 'display-capture', 'fullscreen', 'notifications', 'clipboard-sanitized-write'];
-  ses.setPermissionRequestHandler((wc, permissao, cb) => cb(nossa(wc) && PERMITIDAS.includes(permissao)));
-  ses.setPermissionCheckHandler((wc, permissao) => nossa(wc) && PERMITIDAS.includes(permissao));
+  ses.setPermissionRequestHandler((wc, permissao, cb, detalhes) => cb(nossa(wc, detalhes) && PERMITIDAS.includes(permissao)));
+  ses.setPermissionCheckHandler((wc, permissao, _origem, detalhes) => nossa(wc, detalhes) && PERMITIDAS.includes(permissao));
 
   // getDisplayMedia na interface → usa a fonte escolhida no nosso seletor.
   ses.setDisplayMediaRequestHandler(async (_req, callback) => {

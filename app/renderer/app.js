@@ -1,4 +1,5 @@
-// Interface do Resenha: grupos, canais, chat, salas de voz, transmissões e cargos.
+// Base da interface do Resenha: conexão com a casa, chat, voz, transmissão, ajustes e cargos.
+// O que é da casa em si (mapa, TV, decoração, moradores) está em casa-ui.js.
 'use strict';
 
 const $ = (id) => document.getElementById(id);
@@ -43,7 +44,7 @@ let grupos = prefs.get('grupos', []); // [{ convite, nomeGrupo, membroId, token 
 const conexoes = new Map(); // convite -> Conexao
 let ativo = prefs.get('ativo', null); // convite do grupo aberto
 const canalAberto = prefs.get('canalAberto', {}); // convite -> canalId
-let chamada = null; // { conexao, rtc: Chamada }
+let chamada = null; // { conexao, rtc: Chamada } enquanto estou em casa
 let focado = null; // membroId cuja transmissão está em destaque
 let mudo = prefs.get('mudo', false);
 let surdo = prefs.get('surdo', false);
@@ -66,8 +67,12 @@ function toast(texto, ms = 2500) {
 }
 
 function avatar(m, classe = '') {
-  return h('div', { class: 'avatar ' + classe, style: `background:${m?.cor || '#888'}`, 'data-fala': m?.id }, (m?.nome || '?')[0].toUpperCase());
+  return h('div', { class: 'avatar ' + classe, style: `background:${m?.cor || '#888'}`, 'data-fala': m?.id },
+    m?.id ? Pixel.retrato(avatarDe(m)) : (m?.nome || '?')[0].toUpperCase());
 }
+
+// Visual da pessoa; quem ainda não escolheu ganha um fixo, sorteado pelo id.
+const avatarDe = (m) => m.avatar || Casa.avatarPadrao(m.id);
 
 function volumeDe(id) {
   return { vol: 1, mudo: false, ...volumes[id] };
@@ -95,7 +100,9 @@ class Conexao {
     this.iceServers = [];
     this.tentativas = 0;
     this.encerrada = false;
-    this.reentrarVoz = null;
+    this.reentrar = null; // { pos } para voltar ao mesmo lugar depois de uma queda
+    this.quartos = [];
+    this.tvs = new Map(); // zona -> { fila, tocando, pos, em } (em = performance.now() de quando chegou)
   }
 
   // Formato esperado por Permissoes.*
@@ -140,18 +147,18 @@ class Conexao {
       this.online = false;
       clearInterval(this.ping);
       if (chamada?.conexao === this) {
-        this.reentrarVoz = chamada.rtc.canal;
+        this.reentrar = { pos: mundo?.posicao(this.eu) };
         encerrarChamada(false);
       }
       if (e.code === 4002) {
-        this.reentrarVoz = null;
+        this.reentrar = null;
         removerGrupo(this);
-        toast(`Você foi removido do grupo "${this.grupo.nome}".`, 5000);
+        toast(`Você foi removido da casa "${this.grupo.nome}".`, 5000);
         return;
       }
       render();
       if (e.code === 4001) {
-        toast('Sua conta deste grupo conectou em outro lugar.');
+        toast('Você entrou nesta casa em outro lugar.');
         return;
       }
       if (this.encerrada) return;
@@ -179,25 +186,63 @@ class Conexao {
         this.canais = msg.canais;
         this.cargos = msg.cargos || [];
         this.membros = new Map(msg.membros.map((m) => [m.id, m]));
+        this.quartos = msg.quartos || [];
+        this.tvs = new Map(Object.entries(msg.tvs || {}).map(([z, t]) => [z, { ...t, em: performance.now() }]));
         this.mensagens.clear();
         this.fimHistorico.clear();
         clearInterval(this.ping);
         this.ping = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send('ping'), 20000);
         if (this.g.nomeGrupo !== msg.grupo.nome) { this.g.nomeGrupo = msg.grupo.nome; salvarGrupos(); }
         if (this === conexaoAtiva()) carregarHistorico();
-        if (this.reentrarVoz) {
-          const canal = this.reentrarVoz;
-          this.reentrarVoz = null;
-          entrarVoz(this, canal);
+        if (this === conexaoAtiva()) aoMudarQuartos(this, true);
+        if (this.reentrar) {
+          const { pos } = this.reentrar;
+          this.reentrar = null;
+          entrarCasa(this, pos);
         }
         render();
         break;
 
-      case 'membro':
+      case 'membro': {
+        const antes = this.membros.get(msg.membro.id);
         this.membros.set(msg.membro.id, msg.membro);
+        if (this === conexaoAtiva()) aoMudarMembro(this, antes, msg.membro);
         this.sincronizarChamada();
         render();
         break;
+      }
+
+      case 'quartos':
+        this.quartos = msg.quartos;
+        if (this === conexaoAtiva()) aoMudarQuartos(this);
+        this.sincronizarChamada();
+        render();
+        break;
+
+      case 'm': // alguém deu um passo (ou o servidor me devolveu para o lugar certo)
+        aoAndarem(this, msg);
+        return;
+
+      case 'tv':
+        if (msg.tv) this.tvs.set(msg.zona, { ...msg.tv, em: performance.now() });
+        else this.tvs.delete(msg.zona);
+        if (this === conexaoAtiva()) renderTv();
+        return;
+
+      case 'emote':
+        if (this === conexaoAtiva()) mundo?.emote(msg.id, msg.e);
+        return;
+
+      case 'batida':
+        aoBaterem(this, msg.de);
+        return;
+
+      case 'liberado':
+        if (this === conexaoAtiva() && mundo) {
+          mundo.liberado = msg.zona;
+          toast(`${this.membros.get(msg.por)?.nome || 'O dono'} abriu a porta para você. Pode entrar!`, 4000);
+        }
+        return;
 
       case 'membro-saiu':
         this.membros.delete(msg.id);
@@ -229,13 +274,13 @@ class Conexao {
       case 'msg': {
         const lista = this.mensagens.get(msg.msg.canal);
         if (lista) lista.push(msg.msg);
-        const vendo = this === conexaoAtiva() && canalAberto[this.g.convite] === msg.msg.canal && document.hasFocus();
+        const vendo = this === conexaoAtiva() && canalAberto[this.g.convite] === msg.msg.canal && chatVisivel() && document.hasFocus();
+        if (this === conexaoAtiva()) mundo?.balao(msg.msg.autor, msg.msg.texto);
         if (!vendo && msg.msg.autor !== this.eu) {
           this.naoLidos.add(msg.msg.canal);
           window.resenha.alertar();
         }
         if (this === conexaoAtiva() && canalAberto[this.g.convite] === msg.msg.canal) adicionarMensagem(msg.msg);
-        renderRail();
         renderCanais();
         break;
       }
@@ -289,9 +334,9 @@ function canalAtual() {
   if (!c) return null;
   const id = canalAberto[ativo];
   let canal = c.canais.find((x) => x.id === id);
-  if (!canal && c.canais.length) {
-    canal = c.canais.find((x) => x.tipo === 'texto') || c.canais[0];
-    canalAberto[ativo] = canal.id;
+  if (canal?.tipo !== 'texto') { // salas de voz só existem para quem ainda usa o app antigo
+    canal = c.canais.find((x) => x.tipo === 'texto');
+    if (canal) canalAberto[ativo] = canal.id;
   }
   return canal || null;
 }
@@ -300,17 +345,16 @@ function abrirCanal(canal) {
   canalAberto[ativo] = canal.id;
   prefs.set('canalAberto', canalAberto);
   conexaoAtiva()?.naoLidos.delete(canal.id);
-  if (canal.tipo === 'voz' && !(chamada?.conexao === conexaoAtiva() && chamada.rtc.canal === canal.id)) {
-    entrarVoz(conexaoAtiva(), canal.id);
-  }
-  if (canal.tipo === 'texto') carregarHistorico();
+  carregarHistorico();
   render();
-  if (canal.tipo === 'texto') $('entrada').focus();
+  $('entrada').focus();
 }
 
 function abrirGrupo(convite) {
+  if (chamada && chamada.conexao.g.convite !== convite) encerrarChamada(true);
   ativo = convite;
   prefs.set('ativo', ativo);
+  if (conexaoAtiva()?.online) aoMudarQuartos(conexaoAtiva(), true);
   carregarHistorico();
   render();
 }
@@ -337,7 +381,7 @@ function carregarHistorico() {
 }
 
 // ── Voz ──────────────────────────────────────────────────────────────────────
-async function entrarVoz(conexao, canalId) {
+async function entrarCasa(conexao, pos = null) {
   if (chamada) encerrarChamada(true);
   const rtc = new Chamada({
     enviar: (m) => conexao.enviar(m),
@@ -347,6 +391,8 @@ async function entrarVoz(conexao, canalId) {
     volumeDe,
     podeFalar: (id) => conexao.pode(P.FALAR, id),
     semP2P: config.semP2P,
+    alcance: (id) => alcance(conexao, id),
+    mesmoComodo: (id) => !!mundo && mundo.zonaDe(id) === mundo.zonaDe(conexao.eu),
   });
   chamada = { conexao, rtc };
   rtc.setSaida(prefs.get('saida', ''));
@@ -354,11 +400,10 @@ async function entrarVoz(conexao, canalId) {
   rtc.setSurdo(surdo);
   render();
   try {
-    await rtc.entrar(canalId, opcoesMic());
-    conexao.enviar({ type: 'voz-estado', mudo, surdo });
-    rtc.sincronizar([...conexao.membros.values()]);
+    await rtc.entrar('casa', opcoesMic(), { pos, mudo, surdo });
+    conexao.sincronizarChamada();
   } catch (e) {
-    if (chamada?.rtc === rtc) chamada = null;
+    if (chamada?.rtc === rtc) { rtc.ctx.close().catch(() => {}); chamada = null; }
     toast('Não foi possível usar o microfone: ' + e.message, 4000);
   }
   render();
@@ -389,10 +434,6 @@ function avisoVoz(c, membroId, comTexto) {
       ? 'Voz passando pelo servidor (a rede bloqueou a conexão direta). Transmissão de tela indisponível com essa pessoa.'
       : 'Sem conexão de voz direta; tentando pelo servidor…',
   }, relay ? (comTexto ? '🔁 via servidor' : '🔁') : (comTexto ? '⚠ sem conexão' : '⚠'));
-}
-
-function emChamadaNoCanal(canalId) {
-  return chamada && chamada.conexao === conexaoAtiva() && chamada.rtc.canal === canalId;
 }
 
 // ── Menu de contexto ─────────────────────────────────────────────────────────
@@ -443,12 +484,13 @@ function menuMembro(e, c, m) {
     );
   }
 
+  itens.push(...acoesDeCasa(c, m));
   const moderar = [];
   if (c.pode(P.GERENCIAR_CARGOS) && (ehEu || c.acimaDe(m.id))) {
     moderar.push(itemMenu('Cargos…', () => abrirGrupoCfg('membros')));
   }
   if (!ehEu && c.pode(P.EXPULSAR) && c.acimaDe(m.id)) {
-    moderar.push(itemMenu('Expulsar do grupo', () => expulsar(c, m), 'perigo'));
+    moderar.push(itemMenu('Expulsar da casa', () => expulsar(c, m), 'perigo'));
   }
   if (moderar.length) itens.push(sepMenu(), ...moderar);
   if (itens.length === 1) return; // nada a mostrar
@@ -456,7 +498,7 @@ function menuMembro(e, c, m) {
 }
 
 function expulsar(c, m) {
-  if (confirm(`Expulsar ${m.nome} do grupo? A pessoa pode voltar se tiver o código de convite.`)) {
+  if (confirm(`Expulsar ${m.nome} da casa? A pessoa pode voltar se tiver o código de convite.`)) {
     c.enviar({ type: 'expulsar', membro: m.id });
   }
 }
@@ -472,95 +514,14 @@ function menuCanal(e, c, canal) {
 
 // ── Renderização ─────────────────────────────────────────────────────────────
 function render() {
-  renderRail();
+  renderTopo();
   renderCanais();
-  renderMain();
+  renderChatEstado();
+  renderPalco();
   renderMembros();
   renderUsuario();
+  renderTv();
   renderFala();
-}
-
-function renderRail() {
-  const rail = $('railGrupos');
-  rail.replaceChildren(...grupos.map((g) => {
-    const c = conexoes.get(g.convite);
-    const temNaoLido = c && c.naoLidos.size > 0;
-    const iniciais = (g.nomeGrupo || '?').split(/\s+/).map((p) => p[0]).join('').slice(0, 3).toUpperCase();
-    return h('button', {
-      class: 'rail-btn' + (g.convite === ativo ? ' ativo' : ''),
-      title: g.nomeGrupo,
-      onclick: () => abrirGrupo(g.convite),
-    }, (g.convite === ativo || temNaoLido) ? h('span', { class: 'ponto' }) : null, iniciais);
-  }));
-}
-
-function renderCanais() {
-  const c = conexaoAtiva();
-  const lista = $('canais');
-  $('grupoNome').textContent = c ? c.grupo.nome : 'Resenha';
-  $('conviteChip').textContent = c ? '▾' : '';
-  $('grupoHeader').style.visibility = c ? 'visible' : 'hidden';
-  $('grupoHeader').title = 'Opções do grupo';
-  if (!c) { lista.replaceChildren(); return; }
-
-  const atual = canalAtual();
-  const membros = [...c.membros.values()];
-  const podeCanais = c.pode(P.GERENCIAR_CANAIS);
-  const secao = (titulo, tipo) => h('div', { class: 'secao' },
-    h('span', {}, titulo),
-    podeCanais ? h('button', { title: 'Criar canal', onclick: () => novoCanal(tipo) }, '+') : null);
-
-  const itens = [];
-  for (const tipo of ['texto', 'voz']) {
-    itens.push(secao(tipo === 'texto' ? 'Canais de texto' : 'Salas de voz', tipo));
-    for (const canal of c.canais.filter((x) => x.tipo === tipo)) {
-      itens.push(h('div', {
-        class: 'canal' + (atual?.id === canal.id ? ' ativo' : '') + (c.naoLidos.has(canal.id) ? ' nao-lido' : ''),
-        onclick: () => abrirCanal(canal),
-        oncontextmenu: (e) => menuCanal(e, c, canal),
-      },
-      h('span', { class: 'simbolo', html: ICONES[tipo] }),
-      h('span', { class: 'nome' }, canal.nome),
-      canal.privado ? h('span', { class: 'simbolo', title: 'Canal privado', html: ICONES.cadeado }) : null));
-
-      if (tipo === 'voz') {
-        const naSala = membros.filter((m) => m.online && m.voz === canal.id);
-        if (naSala.length) {
-          itens.push(h('div', { class: 'na-voz' }, naSala.map((m) => {
-            const silenciadoPorMim = m.id !== c.eu && volumeDe(m.id).mudo;
-            const semFala = !c.pode(P.FALAR, m.id);
-            return h('div', { class: 'pessoa', oncontextmenu: (e) => menuMembro(e, c, m) },
-              avatar(m),
-              h('span', { class: 'nome', style: c.corDe(m.id) ? `color:${c.corDe(m.id)}` : null }, m.nome),
-              m.stream ? h('span', { class: 'badge-vivo' }, 'AO VIVO') : null,
-              avisoVoz(c, m.id, false),
-              h('span', {
-                class: 'icones',
-                title: silenciadoPorMim ? 'Silenciado por você' : semFala ? 'Sem permissão para falar' : null,
-                html: (m.surdo ? ICONES.surdo : (m.mudo || silenciadoPorMim || semFala) ? ICONES.micOff : ''),
-              }));
-          })));
-        }
-      }
-    }
-    if (novoCanal.tipo === tipo) {
-      const input = h('input', { type: 'text', maxlength: 30, placeholder: 'nome do canal', class: 'novo-canal' });
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && input.value.trim()) {
-          c.enviar({ type: 'canal-criar', nome: input.value.trim(), tipo });
-          novoCanal.tipo = null;
-          renderCanais();
-        } else if (e.key === 'Escape') {
-          novoCanal.tipo = null;
-          renderCanais();
-        }
-      });
-      input.addEventListener('blur', () => setTimeout(() => { novoCanal.tipo = null; renderCanais(); }, 150));
-      itens.push(h('div', { style: 'padding:4px 6px' }, input));
-      setTimeout(() => input.focus());
-    }
-  }
-  lista.replaceChildren(...itens);
 }
 
 function novoCanal(tipo) {
@@ -575,33 +536,6 @@ function apagarCanal(canal) {
     c.enviar({ type: 'canal-apagar', canal: canal.id });
     $('modalCanal').hidden = true;
   }
-}
-
-function renderMain() {
-  const c = conexaoAtiva();
-  const canal = canalAtual();
-  $('semGrupo').hidden = !!c;
-  $('chat').hidden = !c || !canal || canal.tipo !== 'texto';
-  $('palco').hidden = !c || !canal || canal.tipo !== 'voz';
-  $('conexao').textContent = c && !c.online ? 'reconectando…' : '';
-
-  if (!c || !canal) {
-    $('canalTitulo').textContent = '';
-    $('canalIcone').innerHTML = '';
-    renderMain.ultimo = null;
-    return;
-  }
-  $('canalTitulo').textContent = canal.nome;
-  $('canalIcone').innerHTML = ICONES[canal.tipo];
-  if (canal.tipo === 'texto') {
-    const podeEscrever = c.pode(P.ENVIAR_MENSAGENS);
-    $('entrada').disabled = !podeEscrever;
-    $('entrada').placeholder = podeEscrever ? `Conversar em #${canal.nome}` : 'Você não tem permissão para enviar mensagens aqui.';
-    if (renderMain.ultimo !== canal.id) renderChat(true);
-  } else {
-    renderPalco(c, canal);
-  }
-  renderMain.ultimo = canal.id;
 }
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
@@ -659,7 +593,7 @@ function renderChat(rolarParaFim) {
   const alturaAntes = box.scrollHeight - box.scrollTop;
   const itens = [];
   if (msgs && c.fimHistorico.has(canal.id)) {
-    itens.push(h('div', { class: 'boas-vindas' }, h('h2', {}, `Bem-vindo a #${canal.nome}`), h('p', {}, 'Este é o começo do canal.')));
+    itens.push(h('div', { class: 'boas-vindas' }, h('h2', {}, `#${canal.nome}`), h('p', {}, 'Este é o começo do canal.')));
   }
   (msgs || []).forEach((m, i) => itens.push(elementoMensagem(m, msgs[i - 1])));
   box.replaceChildren(...itens);
@@ -709,27 +643,19 @@ entrada.addEventListener('keydown', (e) => {
   }
 });
 
-// ── Palco (sala de voz) ──────────────────────────────────────────────────────
-const minhaPrevia = h('video', { autoplay: true, muted: true, playsinline: true, style: 'width:100%;height:100%;object-fit:contain;background:#000' });
+// ── Transmissão em destaque ──────────────────────────────────────────────────
+const minhaPrevia = h('video', { autoplay: true, playsinline: true });
 minhaPrevia.muted = true;
 
-function renderPalco(c, canal) {
-  const naSala = [...c.membros.values()].filter((m) => m.online && m.voz === canal.id);
-  const conectado = emChamadaNoCanal(canal.id);
-  const rtc = conectado ? chamada.rtc : null;
-
-  $('palcoVazio').hidden = conectado;
-  $('palcoVazio').querySelector('p').textContent = naSala.length
-    ? `${naSala.length} pessoa${naSala.length > 1 ? 's' : ''} nesta sala.`
-    : 'Ninguém nesta sala ainda.';
-
-  // Transmissão em destaque
-  if (rtc && focado && !rtc.assistindo.has(focado)) focado = null;
+function renderPalco() {
+  const rtc = chamada?.rtc;
+  const c = chamada?.conexao;
+  if (focado && !rtc?.assistindo.has(focado)) focado = null;
   if (rtc && !focado && rtc.assistindo.size) focado = [...rtc.assistindo.keys()].pop();
   const assist = focado && rtc?.assistindo.get(focado);
   $('palcoFoco').hidden = !assist;
+  const v = $('videoFoco');
   if (assist) {
-    const v = $('videoFoco');
     if (v.srcObject !== assist.stream) v.srcObject = assist.stream || null;
     v.volume = Number($('focoVolume').value);
     v.muted = surdo;
@@ -737,46 +663,12 @@ function renderPalco(c, canal) {
     if (v.setSinkId && v.sinkId !== saida) v.setSinkId(saida).catch(() => {});
     $('focoNome').textContent = assist.stream ? (c.membros.get(focado)?.nome || '') : `Conectando à tela de ${c.membros.get(focado)?.nome || ''}…`;
   } else {
-    $('videoFoco').srcObject = null;
+    v.srcObject = null;
   }
-
-  $('tiles').replaceChildren(...naSala.map((m) => {
-    const ehEu = m.id === c.eu;
-    const tile = h('div', { class: 'tile', 'data-fala-tile': m.id, oncontextmenu: (e) => menuMembro(e, c, m) });
-    if (ehEu && rtc?.tela) {
-      if (minhaPrevia.srcObject !== rtc.tela) minhaPrevia.srcObject = rtc.tela;
-      tile.append(minhaPrevia);
-    } else {
-      tile.append(avatar(m));
-    }
-    const silenciado = m.mudo || m.surdo || (!ehEu && volumeDe(m.id).mudo) || !c.pode(P.FALAR, m.id);
-    tile.append(h('div', { class: 'rotulo' },
-      m.nome + (ehEu ? ' (você)' : ''),
-      silenciado ? h('span', { html: m.surdo ? ICONES.surdo : ICONES.micOff }) : null,
-      avisoVoz(c, m.id, true)));
-    if (m.stream) tile.append(h('span', { class: 'badge-vivo' }, 'AO VIVO'));
-    if (m.stream && !ehEu && rtc && semConexaoVoz(c, m.id) && !rtc.assistindo.has(m.id)) {
-      tile.append(h('button', {
-        class: 'assistir sempre',
-        disabled: true,
-        title: 'Sem conexão direta com essa pessoa: a rede de vocês bloqueia vídeo P2P.',
-      }, 'Transmissão indisponível'));
-    } else if (m.stream && !ehEu && rtc) {
-      const vendo = rtc.assistindo.has(m.id);
-      tile.append(h('button', {
-        class: 'assistir' + (vendo ? '' : ' sempre'),
-        onclick: () => {
-          if (vendo) focado = m.id;
-          else { rtc.assistir(m.id); focado = m.id; }
-          render();
-        },
-        html: vendo ? 'Em destaque' : `${ICONES.olho} Assistir`,
-      }));
-    }
-    return tile;
-  }));
-
-  if (!conectado) $('btnEntrarVoz').onclick = () => entrarVoz(c, canal.id);
+  // A transmissão também aparece na TV do cômodo, dentro do mapa.
+  const minha = rtc?.tela || null;
+  if (minhaPrevia.srcObject !== minha) { minhaPrevia.srcObject = minha; if (minha) minhaPrevia.play().catch(() => {}); }
+  if (mundo) mundo.video = assist?.stream ? { zona: mundo.zonaDe(c.eu), el: v } : minha ? { zona: mundo.zonaDe(c.eu), el: minhaPrevia } : null;
 }
 
 $('btnPararAssistir').onclick = () => {
@@ -800,88 +692,6 @@ function renderFala() {
   for (const el of document.querySelectorAll('[data-fala]')) {
     el.classList.toggle('falando', falando.has(el.dataset.fala));
   }
-  for (const el of document.querySelectorAll('[data-fala-tile]')) {
-    el.classList.toggle('falando', falando.has(el.dataset.falaTile));
-  }
-}
-
-// ── Membros (agrupados pelo cargo mais alto) ─────────────────────────────────
-function renderMembros() {
-  const c = conexaoAtiva();
-  const box = $('membros');
-  if (!c) { box.replaceChildren(); return; }
-  const todos = [...c.membros.values()].sort((a, b) => a.nome.localeCompare(b.nome));
-  const item = (m) => {
-    const sala = m.voz && c.canais.find((x) => x.id === m.voz);
-    const cor = c.corDe(m.id);
-    return h('div', { class: 'membro' + (m.online ? '' : ' offline'), oncontextmenu: (e) => menuMembro(e, c, m) },
-      h('div', { class: 'avatar-wrap' }, avatar(m), h('span', { class: 'status' + (m.online ? ' on' : '') })),
-      h('div', { style: 'min-width:0;flex:1' },
-        h('div', { class: 'nome', style: cor ? `color:${cor}` : null }, m.nome + (m.id === c.grupo.dono ? ' 👑' : '')),
-        sala ? h('div', { class: 'sub' }, (m.stream ? 'Ao vivo em ' : 'Em ') + sala.nome) : null));
-  };
-
-  const blocos = [];
-  const usados = new Set();
-  const online = todos.filter((m) => m.online);
-  for (const cargo of c.cargos.filter((x) => x.id !== ID_TODOS)) {
-    const deste = online.filter((m) => !usados.has(m.id) && c.cargoTopo(m.id)?.id === cargo.id);
-    if (!deste.length) continue;
-    deste.forEach((m) => usados.add(m.id));
-    blocos.push(h('h3', {}, `${cargo.nome} — ${deste.length}`), ...deste.map(item));
-  }
-  const resto = online.filter((m) => !usados.has(m.id));
-  if (resto.length) blocos.push(h('h3', {}, `Online — ${resto.length}`), ...resto.map(item));
-  const off = todos.filter((m) => !m.online);
-  if (off.length) blocos.push(h('h3', {}, `Offline — ${off.length}`), ...off.map(item));
-  box.replaceChildren(...blocos);
-}
-
-// ── Painel do usuário e de voz ───────────────────────────────────────────────
-function renderUsuario() {
-  const c = conexaoAtiva();
-  const eu = c?.membros.get(c.eu);
-  $('usuarioPainel').style.visibility = eu ? 'visible' : 'hidden';
-  if (eu) {
-    $('meuAvatar').replaceWith(Object.assign(avatar(eu), { id: 'meuAvatar' }));
-    $('meuNome').textContent = eu.nome;
-  }
-  $('btnMudo').classList.toggle('desligado', mudo || surdo);
-  $('btnSurdo').classList.toggle('desligado', surdo);
-  $('btnMudo').title = mudo ? 'Ativar microfone' : 'Silenciar microfone';
-  $('btnSurdo').title = surdo ? 'Ativar áudio' : 'Desativar áudio';
-
-  const painel = $('vozPainel');
-  painel.hidden = !chamada;
-  if (chamada) {
-    const { conexao, rtc } = chamada;
-    const canal = conexao.canais.find((x) => x.id === rtc.canal);
-    const eu2 = conexao.membros.get(conexao.eu);
-    const confirmado = eu2?.voz === rtc.canal;
-    // "Conectando…" só enquanto o servidor não confirmou ou nos primeiros segundos;
-    // depois, quem não conectou aparece nomeado, sem travar o status da sala toda.
-    const conectando = !confirmado || rtc.conectandoAinda();
-    const nome = (id) => conexao.membros.get(id)?.nome;
-    const sem = rtc.semConexao();
-    const viaServidor = sem.filter((id) => rtc.viaServidor(id)).map(nome).filter(Boolean);
-    const semVoz = sem.filter((id) => !rtc.viaServidor(id)).map(nome).filter(Boolean);
-    $('vozStatus').textContent = rtc.tela ? 'Ao vivo' : conectando ? 'Conectando…' : 'Voz conectada';
-    $('vozStatus').classList.toggle('conectando', (conectando || semVoz.length > 0) && !rtc.tela);
-    $('vozCanal').textContent = `${canal?.nome || ''} / ${conexao.grupo.nome}` +
-      (rtc.tela && rtc.espectadores.size ? ` · ${rtc.espectadores.size} assistindo` : '') +
-      (rtc.semPermissaoFala ? ' · sem permissão para falar' : '');
-    $('vozCanal').title = '';
-    if (!conectando && (semVoz.length || viaServidor.length)) {
-      $('vozCanal').textContent = semVoz.length
-        ? `⚠ conectando com ${semVoz.join(', ')} pelo servidor…`
-        : `🔁 voz via servidor com ${viaServidor.join(', ')}`;
-      $('vozCanal').title = 'A rede não permitiu conexão direta com essas pessoas, então a voz passa pelo servidor do Resenha. A transmissão de tela entre vocês fica indisponível.';
-    }
-    const podeTransmitir = conexao.pode(P.TRANSMITIR);
-    $('btnTransmitir').disabled = !podeTransmitir && !rtc.tela;
-    $('btnTransmitir').classList.toggle('ligado', !!rtc.tela);
-    $('btnTransmitir').title = rtc.tela ? 'Parar transmissão' : podeTransmitir ? 'Transmitir tela' : 'Sem permissão para transmitir';
-  }
 }
 
 $('btnMudo').onclick = () => {
@@ -902,6 +712,7 @@ function aplicarAudio() {
   }
   $('videoFoco').muted = surdo;
   renderUsuario();
+  renderTv();
 }
 $('btnSairVoz').onclick = () => encerrarChamada(true);
 
@@ -926,12 +737,12 @@ $('grupoHeader').onclick = (e) => {
   if (!c) return;
   const r = $('grupoHeader').getBoundingClientRect();
   const gerencia = c.pode(P.GERENCIAR_GRUPO) || c.pode(P.GERENCIAR_CARGOS) || c.pode(P.EXPULSAR);
-  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left + 8, clientY: r.bottom + 4 }, [
+  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 6 }, [
     itemMenu(c.grupo?.convitesPausados ? 'Convites pausados' : `Copiar convite (${codigoConvite(c)})`, () => copiarConvite(c)),
-    itemMenu(gerencia ? 'Configurações do grupo…' : 'Ver cargos e membros…', () => abrirGrupoCfg('geral')),
-    c.pode(P.GERENCIAR_CANAIS) ? sepMenu() : null,
-    c.pode(P.GERENCIAR_CANAIS) ? itemMenu('Criar canal de texto', () => novoCanal('texto')) : null,
-    c.pode(P.GERENCIAR_CANAIS) ? itemMenu('Criar sala de voz', () => novoCanal('voz')) : null,
+    itemMenu(gerencia ? 'Configurações da casa…' : 'Ver cargos e moradores…', () => abrirGrupoCfg('geral')),
+    sepMenu(),
+    ...grupos.filter((g) => g.convite !== ativo).map((g) => itemMenu(`Ir para: ${g.nomeGrupo}${conexoes.get(g.convite)?.naoLidos.size ? ' •' : ''}`, () => abrirGrupo(g.convite))),
+    itemMenu('Criar ou entrar em outra casa…', abrirModalGrupo),
   ]);
   e.stopPropagation();
 };
@@ -1028,10 +839,9 @@ function setAbaGrupo(aba) {
   abaGrupo = aba;
   for (const b of document.querySelectorAll('[data-aba]')) b.classList.toggle('ativa', b.dataset.aba === aba);
   for (const p of document.querySelectorAll('[data-painel]')) p.hidden = p.dataset.painel !== aba;
-  $('grupoOk').textContent = aba === 'entrar' ? 'Entrar' : 'Criar grupo';
+  $('grupoOk').textContent = aba === 'entrar' ? 'Entrar' : 'Criar casa';
 }
 for (const b of document.querySelectorAll('[data-aba]')) b.onclick = () => setAbaGrupo(b.dataset.aba);
-$('btnNovoGrupo').onclick = abrirModalGrupo;
 $('btnComecar').onclick = abrirModalGrupo;
 $('grupoCancelar').onclick = () => ($('modalGrupo').hidden = true);
 for (const id of ['apelido', 'convite', 'nomeGrupo']) {
@@ -1048,7 +858,7 @@ $('grupoOk').onclick = async () => {
     ? { nome, nomeGrupo: $('nomeGrupo').value.trim() }
     : { nome, convite: $('convite').value.trim().toLowerCase() };
   if (criar ? !corpo.nomeGrupo : !corpo.convite) {
-    erro.textContent = criar ? 'Dê um nome ao grupo.' : 'Cole o código de convite.';
+    erro.textContent = criar ? 'Dê um nome à casa.' : 'Cole o código de convite.';
     return;
   }
   const base = corpo.convite?.split('-')[0];
@@ -1075,7 +885,7 @@ $('grupoOk').onclick = async () => {
     c.conectar();
     $('modalGrupo').hidden = true;
     abrirGrupo(g.convite);
-    if (criar) toast(`Grupo criado! Convite: ${g.convite} (clique no nome do grupo para copiar)`, 6000);
+    if (criar) toast(`Casa criada! Convite: ${g.convite} (clique no nome da casa para copiar)`, 6000);
   } catch (e) {
     erro.textContent = e.message === 'Failed to fetch' ? 'Não foi possível falar com o servidor.' : e.message;
   } finally {
@@ -1222,7 +1032,7 @@ $('cfgFechar').onclick = () => {
 };
 $('cfgSairGrupo').onclick = () => {
   const c = conexaoAtiva();
-  if (!c || !confirm(`Sair do grupo "${c.grupo.nome}" neste PC?`)) return;
+  if (!c || !confirm(`Sair da casa "${c.grupo.nome}" neste PC? Seu quarto continua guardado, mas este PC perde o acesso.`)) return;
   fecharConfig();
   removerGrupo(c);
 };
@@ -1250,7 +1060,7 @@ $('gcNomeSalvar').onclick = () => conexaoAtiva()?.enviar({ type: 'grupo-editar',
 $('gcConviteCopiar').onclick = () => conexaoAtiva() && copiarConvite(conexaoAtiva());
 $('gcConviteTrocar').onclick = () => {
   const c = conexaoAtiva();
-  if (c && confirm('Gerar um código novo? O código atual para de funcionar na hora (quem já está no grupo continua).')) {
+  if (c && confirm('Gerar um código novo? O código atual para de funcionar na hora (quem já mora na casa continua).')) {
     c.enviar({ type: 'convite-trocar' });
     toast('Código de convite trocado.');
   }
@@ -1278,7 +1088,7 @@ function renderGrupoCfg() {
   $('gcConvitePausar').textContent = c.grupo?.convitesPausados ? 'Retomar convites' : 'Pausar convites';
   $('gcConviteEstado').textContent = c.grupo?.convitesPausados
     ? 'Convites pausados: ninguém novo consegue entrar.'
-    : 'Quem tiver este código consegue entrar no grupo.';
+    : 'Quem tiver este código consegue entrar na casa e ganha um quarto.';
 
   // Cargos
   $('gcNovoCargo').hidden = !c.pode(P.GERENCIAR_CARGOS);
@@ -1339,7 +1149,7 @@ function renderEditorCargo(c) {
 
   box.replaceChildren(...[
     h('div', { class: 'linha' }, nome, ehTodos ? null : cor),
-    ehTodos ? h('p', { class: 'dica' }, 'O @todos vale para todo mundo do grupo.') : null,
+    ehTodos ? h('p', { class: 'dica' }, 'O @todos vale para todo mundo da casa.') : null,
     h('div', { style: 'margin-top:10px' }, ...perms),
     acoes,
   ].filter(Boolean));
@@ -1390,7 +1200,7 @@ function abrirEditarCanal(canal) {
   const marcados = new Set(canal.cargos || []);
   $('ecCargos').replaceChildren(...c.cargos.filter((x) => x.id !== ID_TODOS).map((x) =>
     h('label', { class: 'check' }, h('input', { type: 'checkbox', value: x.id, checked: marcados.has(x.id) }), x.nome)));
-  if (!$('ecCargos').children.length) $('ecCargos').append(h('p', { class: 'dica' }, 'Crie cargos nas configurações do grupo para usar canais privados.'));
+  if (!$('ecCargos').children.length) $('ecCargos').append(h('p', { class: 'dica' }, 'Crie cargos nas configurações da casa para usar canais privados.'));
   atualizarPrivado();
   $('modalCanal').hidden = false;
   $('ecNome').focus();
@@ -1415,13 +1225,14 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar']) $(id).hidden = true;
+  fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;
 });
 window.addEventListener('focus', () => {
   const c = conexaoAtiva();
   const canal = canalAtual();
-  if (c && canal && c.naoLidos.delete(canal.id)) { renderRail(); renderCanais(); }
+  if (c && canal && chatVisivel() && c.naoLidos.delete(canal.id)) renderCanais();
 });
 
 // ── Atualização automática ───────────────────────────────────────────────────
@@ -1431,14 +1242,16 @@ window.resenha.aoAtualizar?.((versao) => {
   $('avisoAtualizacao').hidden = false;
 });
 $('btnAtualizar').onclick = () => {
-  if (chamada && !confirm('Reiniciar agora vai te desconectar da sala de voz. Continuar?')) return;
+  if (chamada && !confirm('Reiniciar agora vai te tirar de casa. Continuar?')) return;
   window.resenha.instalarAtualizacao();
 };
 $('btnAtualizarDepois').onclick = () => ($('avisoAtualizacao').hidden = true);
 
 // ── Início ───────────────────────────────────────────────────────────────────
-(async () => {
+// Espera todos os scripts da página (casa-ui.js vem depois deste).
+window.addEventListener('DOMContentLoaded', async () => {
   config = await window.resenha.config();
+  await iniciarCasa();
   if (config.perfil) document.title = `Resenha (perfil ${config.perfil})`;
   for (const g of grupos) {
     const c = new Conexao(g);
@@ -1448,4 +1261,4 @@ $('btnAtualizarDepois').onclick = () => ($('avisoAtualizacao').hidden = true);
   if (!conexoes.has(ativo)) ativo = grupos[0]?.convite || null;
   render();
   if (!grupos.length) abrirModalGrupo();
-})();
+});
