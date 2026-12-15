@@ -24,17 +24,20 @@
 
     <!-- Transmissão em destaque -->
     <section class="palco-foco painel-jogo" id="palcoFoco" hidden>
-      <video id="videoFoco" autoplay playsinline></video>
+      <div class="telas" id="telas"></div>
       <div class="foco-barra">
-        <span class="ao-vivo">AO VIVO</span>
-        <span id="focoNome"></span>
+        <span class="stats">Clique em uma tela para destacar</span>
         <span class="espaco"></span>
-        <span id="focoStats" class="stats"></span>
-        <label class="volume">🔊 <input type="range" id="focoVolume" min="0" max="1" step="0.01" value="1" aria-label="Volume da transmissão"></label>
         <button class="btn small secundario" id="btnExpandir">Ampliar</button>
         <button class="btn small secundario" id="btnTelaCheia">Tela cheia</button>
-        <button class="btn small perigo" id="btnPararAssistir">Parar de assistir</button>
+        <button class="btn small perigo" id="btnPararAssistir">Fechar</button>
       </div>
+    </section>
+
+    <!-- Mini-mapa -->
+    <section class="mapa painel-jogo" id="mapa" hidden>
+      <canvas id="mapaTela" title="Clique para ir até lá"></canvas>
+      <button class="x" id="mapaFechar" title="Esconder o mapa (N)" aria-label="Esconder o mapa">×</button>
     </section>
 
     <!-- TV do cômodo (YouTube) -->
@@ -112,6 +115,8 @@
         <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M8.5 10v.5 M15.5 10v.5 M8 14.5c2 2.5 6 2.5 8 0" /></svg><span>Reagir</span></button>
       <button class="dk" id="btnQuarto" title="Meu quarto">
         <svg viewBox="0 0 24 24"><path d="M3 19v-9 M3 16h18v3 M21 16v-3a3 3 0 0 0-3-3h-7v6 M7 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" /></svg><span>Meu quarto</span></button>
+      <button class="dk" id="btnMapa" title="Mostrar ou esconder o mini-mapa (N)">
+        <svg viewBox="0 0 24 24"><path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z M9 4v13.5 M15 6.5V20" /></svg><span>Mapa</span></button>
       <button class="dk" id="btnConfig" title="Configurações">
         <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Ajustes</span></button>
       <button class="dk perigo" id="btnSairVoz" title="Sair de casa">
@@ -147,7 +152,7 @@
         <div class="av-giro"><button id="avEsq" title="Girar para a esquerda" aria-label="Girar para a esquerda">‹</button><span id="avLado"></span><button id="avDir" title="Girar para a direita" aria-label="Girar para a direita">›</button></div>
         <button class="btn small secundario" id="avSorte">Sortear</button></div>
       <div class="av-lado">
-        <div class="abas"><button class="aba" data-visual="rosto">Rosto e cabelo</button><button class="aba" data-visual="roupas">Roupas</button></div>
+        <div class="abas"><button class="aba" data-visual="rosto">Rosto e cabelo</button><button class="aba" data-visual="roupas">Roupas</button><button class="aba" data-visual="pet">Pet</button></div>
         <div class="av-opcoes" id="avOpcoes"></div>
       </div>
     </div>
@@ -169,6 +174,37 @@
       </div>
     </div>
     <div class="modal-acoes"><button class="btn secundario" id="msCancelar">Cancelar</button><button class="btn" id="msSalvar">Salvar</button></div>
+  </div>
+</div>
+
+<!-- Modal: geladeira -->
+<div class="modal" id="modalGeladeira" hidden>
+  <div class="modal-caixa larga">
+    <h2>O que vai querer?</h2>
+    <div class="ms-tipos gl-itens" id="glItens"></div>
+    <div class="modal-acoes"><button class="btn secundario" id="glGuardar">Guardar o que está na mão</button><button class="btn secundario" id="glFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: sinuca -->
+<div class="modal" id="modalSinuca" hidden>
+  <div class="modal-caixa sn-caixa">
+    <div class="sn-placar" id="snPlacar"></div>
+    <canvas id="snMesa" width="432" height="232"></canvas>
+    <div class="sn-forca"><div id="snForca"></div></div>
+    <p class="sn-aviso" id="snAviso"></p>
+    <div class="modal-acoes"><button class="btn" id="snSentar">Entrar na partida</button><button class="btn secundario" id="snNova">Nova partida</button><button class="btn secundario" id="snFechar">Sair da mesa</button></div>
+  </div>
+</div>
+
+<!-- Modal: violão -->
+<div class="modal" id="modalViolao" hidden>
+  <div class="modal-caixa larga">
+    <h2>Violão</h2>
+    <p class="dica">Escolha o acorde (1 a 0) e passe o mouse pelas cordas. Espaço ou ↓ toca todas, ↑ toca ao contrário. Quem está perto ouve.</p>
+    <div class="vl-acordes" id="vlAcordes"></div>
+    <div class="vl-cordas" id="vlCordas"></div>
+    <div class="modal-acoes"><button class="btn secundario" id="vlFechar">Guardar o violão</button></div>
   </div>
 </div>
 
@@ -336,10 +372,12 @@
 
 <script src="permissoes.js"></script>
 <script src="casa.js"></script>
+<script src="sinuca.js"></script>
 <script src="sprites.js"></script>
 <script src="mundo.js"></script>
 <script src="rtc.js"></script>
 <script src="app.js"></script>
 <script src="casa-ui.js"></script>
+<script src="jogos.js"></script>
 </body>
 </html>

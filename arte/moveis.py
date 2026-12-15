@@ -802,14 +802,26 @@ item('porta_aberta', 1, 0, semsombra=1)(lambda m: batente(m, 1))
 item('portal', 3, 0, semsombra=1)(lambda m: batente(m, 3))
 
 
-@item('porta_fechada', 1, 0, semsombra=1)
+# Folhas das portas, sem o batente: o app abre e fecha (a dobradiça fica à esquerda).
+@item('folha_quarto', 1, 0, semsombra=1)
 def _(m):
-    batente(m, 1)
     m.caixa(4, 1, 0, 24, 3, 46, 'madeira')
     for z in (5, 26):
         m.caixa(8, 0, z, 16, 1, 15, 'madeira_esc')
         m.caixa(9, -.5, z + 1, 14, 1, 12, 'madeira')
     m.bola(24, -1, 23, 2, 1, 2, 'ouro', 8)
+
+
+@item('folha_dupla', 2, 0, semsombra=1)
+def _(m):  # metade da porta das salas: painel embaixo e vidro em cima
+    m.caixa(4, 1, 0, 44, 3, 46, 'madeira')
+    m.caixa(9, 0, 5, 34, 1, 14, 'madeira_esc')
+    m.caixa(10, -.5, 6, 32, 1, 11, 'madeira')
+    m.caixa(9, 0, 23, 34, 1, 19, 'madeira_esc')
+    for x in (10.5, 27):
+        m.caixa(x, -.5, 24.5, 14.5, 1, 16, 'ciano_claro')
+        m.caixa(x + 2, -.8, 33, 2, 1, 6, 'branco')
+    m.caixa(43.5, -1.5, 18, 2, 1.5, 9, 'ouro')
 
 
 def parede(nome):

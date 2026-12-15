@@ -175,7 +175,9 @@ function renderTopo() {
   }
 
   const rtc = chamada?.rtc;
-  $('vivos').replaceChildren(...(!dentro ? [] : membros.filter((m) => m.stream && m.casa && m.id !== c.eu && !rtc.assistindo.has(m.id)).map((m) => {
+  const minhaTela = dentro && rtc.tela && !verMinha
+    ? [h('button', { class: 'placa vivo', onclick: () => { verMinha = true; render(); } }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), 'Ver a minha transmissão')] : [];
+  $('vivos').replaceChildren(...minhaTela, ...(!dentro ? [] : membros.filter((m) => m.stream && m.casa && m.id !== c.eu && !rtc.assistindo.has(m.id)).map((m) => {
     const z = mundo.zonaDe(m.id);
     if (z !== zonaAtual) {
       return h('button', { class: 'placa vivo', onclick: () => irAtePessoa(m.id) }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), `${m.nome} em ${nomeComodo(z)} · ir até lá`);
@@ -183,7 +185,7 @@ function renderTopo() {
     const sem = semConexaoVoz(c, m.id);
     return h('button', {
       class: 'placa vivo', disabled: sem, title: sem ? 'A rede de vocês bloqueia vídeo direto entre os dois PCs.' : null,
-      onclick: () => { rtc.assistir(m.id); focado = m.id; render(); },
+      onclick: () => { rtc.assistir(m.id); render(); },
     }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), sem ? `${m.nome}: transmissão indisponível` : `Assistir ${m.nome}`);
   })));
 }
@@ -260,6 +262,8 @@ function aoTecla(e) {
   if (e.code === 'Enter' && conexaoAtiva() && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); return abrirLateral('chat', true); }
   if (!emCasa()) return;
   if (e.code === 'KeyM') return $('btnMudo').click();
+  if (e.code === 'KeyN') return alternarMapa();
+  if (e.code === 'KeyQ') return darGole();
   if (e.code === 'KeyC' && mundo.uso?.minha && !decoracao) { e.preventDefault(); return abrirMesa(); }
   // preventDefault: sem ele a letra "e" cai no campo de texto que a ação acabou de focar.
   if (e.code === 'KeyE') { e.preventDefault(); return usar(); }
@@ -272,6 +276,9 @@ function usar() {
   if (!u) return;
   if (u.uso === 'tv') abrirTv();
   if (u.uso === 'avatar') abrirAvatar();
+  if (u.uso === 'geladeira') abrirGeladeira();
+  if (u.uso === 'sinuca') abrirSinuca();
+  if (u.uso === 'violao') abrirViolao();
   if (u.uso === 'tela') $('btnTransmitir').click();
   if (u.uso === 'chat') abrirLateral('chat', true);
   if (u.uso === 'bater') {
@@ -867,6 +874,8 @@ const NOMES_VISUAL = {
   baixo: ['Calça', 'Bermuda', 'Saia', 'Calça esportiva'],
 };
 
+const NOMES_PET = ['Nenhum', 'Cachorro', 'Gato', 'Coelho', 'Capivara', 'Pato', 'Tartaruga'];
+
 function abrirAvatar() {
   const c = conexaoAtiva();
   const eu = c?.membros.get(c.eu);
@@ -894,6 +903,16 @@ function renderVisual() {
   for (const b of document.querySelectorAll('[data-visual]')) marcar(b, 'ativa', b.dataset.visual === abaVisual);
   desenharPrevia();
   const rolagem = $('avOpcoes').scrollTop;
+  if (abaVisual === 'pet') {
+    const natural = [0, 14, 15, 11, 12, 2, 3]; // cor de fábrica de cada bicho
+    $('avOpcoes').replaceChildren(
+      h('div', { class: 'av-grupo' }, h('span', { class: 'rotulo' }, 'Seu bicho'), h('div', { class: 'ms-tipos gl-itens' }, NOMES_PET.map((nome, i) => h('button', {
+        class: 'dec-item' + (visual.pet === i ? ' sel' : ''), onclick: () => { visual.pet = i; visual.corPet = natural[i]; renderVisual(); },
+      }, i ? Pixel.peca(`pet_${Casa.AVATAR.pet[i]}0_0`, visual.pet === i ? visual.corPet : natural[i]) : Pixel.tela(16, 16), h('span', {}, nome))))),
+      visual.pet ? cor('corPet', 'Cor do bicho') : h('p', { class: 'av-nota' }, 'Escolha um bicho para seguir você pela casa.'),
+    );
+    return;
+  }
   $('avOpcoes').replaceChildren(...(abaVisual === 'rosto' ? [
     estilo('cabelo', 'Cabelo'), cor('corCabelo', 'Cor do cabelo'), cor('pele', 'Pele'),
     estilo('acessorio', 'Acessório'), cor('extra', 'Cor do acessório, boné ou touca'),
@@ -906,7 +925,7 @@ function renderVisual() {
 }
 for (const b of document.querySelectorAll('[data-visual]')) b.onclick = () => { abaVisual = b.dataset.visual; renderVisual(); $('avOpcoes').scrollTop = 0; };
 $('avSorte').onclick = () => {
-  for (const [k, lista] of Object.entries(Casa.AVATAR)) visual[k] = Math.floor(Math.random() * lista.length);
+  for (const [k, lista] of Object.entries(Casa.AVATAR)) if (k !== 'pet' && k !== 'corPet') visual[k] = Math.floor(Math.random() * lista.length);
   renderVisual();
 };
 $('avCancelar').onclick = () => { $('modalAvatar').hidden = true; };

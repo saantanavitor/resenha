@@ -238,7 +238,12 @@ const Pixel = (() => {
     return k;
   }
 
-  return { mesa, jogo, peca, iniciar, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
+  // Bicho de estimação; passo 0 ou 1, d como nas pessoas.
+  function pet(tipo, cor, d = 0, passo = 0) {
+    return { s: S.itens[`pet_${Casa.AVATAR.pet[tipo]}${passo}_${d}`], f: folha(cor) };
+  }
+
+  return { pet, mesa, jogo, peca, iniciar, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
 })();
 
 const EMOTES = ['👋', '😂', '❤️', '👍', '🔥', '🍺', '💤', '🎉'];
@@ -297,7 +302,8 @@ class Mundo {
         p = { id: m.id, x: m.casa.x, y: m.casa.y, d: m.casa.d || 0, px: m.casa.x, py: m.casa.y, fila: [], fase: 0 };
         this.pessoas.set(m.id, p);
       }
-      Object.assign(p, { nome: m.nome, cor: m.cor, mudo: m.mudo, surdo: m.surdo, stream: m.stream });
+      Object.assign(p, { nome: m.nome, cor: m.cor, mudo: m.mudo, surdo: m.surdo, stream: m.stream, mao: m.mao || null });
+      p.bicho = m.avatar?.pet ? { tipo: m.avatar.pet, cor: m.avatar.corPet } : null;
       p.folha = Pixel.pessoa(m.avatar);
     }
   }
@@ -344,6 +350,59 @@ class Mundo {
   emote(id, e) {
     const p = this.pessoas.get(id);
     if (p) p.emote = { e, t: performance.now() };
+  }
+
+  // Alguém deu um gole ou mordida; mao é o que sobrou (null = acabou).
+  gole(id, mao) {
+    const p = this.pessoas.get(id);
+    if (!p) return;
+    p.bebeu = { i: p.mao?.i ?? mao?.i, t: performance.now() };
+    p.mao = mao;
+  }
+
+  nota(id) {
+    const p = this.pessoas.get(id);
+    if (p) p.nota = performance.now();
+  }
+
+  // O pet anda por onde o dono passou, um ladrilho atrás.
+  moverPet(p, dt) {
+    if (!p.bicho) { p.pet = null; return; }
+    const longe = !p.pet || Math.hypot(p.px - p.pet.x, p.py - p.pet.y) > 5;
+    if (longe) {
+      const lado = [[-1, 0], [1, 0], [0, 1], [0, -1]].find(([a, b]) => Casa.livre(this.planta, Math.round(p.px) + a, Math.round(p.py) + b)) || [0, 0];
+      p.pet = { x: p.px + lado[0], y: p.py + lado[1], d: p.d, fase: 0, trilha: [] };
+    }
+    const q = p.pet;
+    const fim = q.trilha[q.trilha.length - 1] || q;
+    if (Math.abs(fim.x - p.px) + Math.abs(fim.y - p.py) > 0.2 && (p.andando || q.trilha.length)) q.trilha.push({ x: p.px, y: p.py });
+    let resto = dt * (5.5 + Math.max(0, q.trilha.length * 0.2 - 1.2) * 6);
+    q.andando = false;
+    while (resto > 0 && q.trilha.length && Math.hypot(p.px - q.x, p.py - q.y) > 0.95) {
+      const a = q.trilha[0];
+      const falta = Math.hypot(a.x - q.x, a.y - q.y);
+      if (falta < 1e-4) { q.trilha.shift(); continue; }
+      const anda = Math.min(resto, falta);
+      const dx = a.x - q.x;
+      const dy = a.y - q.y;
+      q.x += (dx / falta) * anda;
+      q.y += (dy / falta) * anda;
+      q.d = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 1 : 3) : dy < 0 ? 2 : 0;
+      q.fase += anda;
+      q.andando = true;
+      resto -= anda;
+    }
+  }
+
+  desenharPet(g, p, agora) {
+    const q = p.pet;
+    const { s, f } = Pixel.pet(p.bicho.tipo, p.bicho.cor, q.d, q.andando ? Math.floor(q.fase * 3) % 2 : 0);
+    const x = Math.round(q.x * 32);
+    const nada = Casa.naAgua(Math.round(q.x), Math.round(q.y));
+    const y = Math.round(q.y * 32) + (nada ? 4 + Math.round(Math.sin(agora / 400)) : 0);
+    if (!nada) { g.fillStyle = 'rgba(30,18,48,.25)'; g.fillRect(x + 9, y + 17, 14, 5); }
+    const corta = nada ? 5 : 0;
+    g.drawImage(f, s.x, s.y, s.w, s.h - corta, x + s.ox, y + s.oy, s.w, s.h - corta);
   }
 
   irAte(x, y) {
@@ -450,6 +509,7 @@ class Mundo {
 
   atualizar(dt) {
     if (!this.planta) return;
+    this.moverPortas(dt);
     for (const p of this.pessoas.values()) {
       const souEu = p.id === this.eu;
       let vel = souEu ? (this.correndo ? 9 : 5.5) : 5.5 + p.fila.length * 2.5;
@@ -467,6 +527,55 @@ class Mundo {
       }
       p.andando = p.px !== p.x || p.py !== p.y;
       if (!p.andando) p.fase = 0;
+      this.moverPet(p, dt);
+    }
+  }
+
+  // As portas abrem para quem chega perto e fecham quando a pessoa passa. Trancada, só abre
+  // para quem pode entrar ou já está dentro.
+  moverPortas(dt) {
+    this.portas ||= new Map(); // cômodo -> 0 fechada .. 1 aberta
+    for (const k of this.planta.comodos) {
+      if (!k.porta) continue;
+      const { x, y, w } = k.porta;
+      const perto = [...this.pessoas.values()].some((p) => {
+        if (p.px < x - 0.6 || p.px > x + w - 0.4 || p.py < y - 1.3 || p.py > y + 2.3) return false;
+        if (!k.trancado || k.dono === p.id) return true;
+        const noVao = p.py > y - 0.9 && p.py < y + 1.9;
+        return noVao || Casa.zonaEm(this.planta, p.x, p.y) === k.id || (p.id === this.eu && this.liberado === k.id);
+      });
+      const a = this.portas.get(k.id) || 0;
+      this.portas.set(k.id, Math.max(0, Math.min(1, a + (perto ? dt * 5 : -dt * 3))));
+    }
+  }
+
+  desenharFolhas(g, k) {
+    const { x, y, w } = k.porta;
+    const a = this.portas?.get(k.id) || 0;
+    const dupla = w === 3;
+    const sp = Pixel.itens[dupla ? 'folha_dupla' : 'folha_quarto'];
+    const base = (y + 2) * 32 + sp.oy;
+    const larg = Math.max(4, Math.round(sp.w * (1 - 0.86 * a * a * (3 - 2 * a)))); // abrindo, a folha aparece cada vez mais de lado
+    const esq = x * 32 + sp.ox;
+    g.drawImage(Pixel.folha(), sp.x, sp.y, sp.w, sp.h, esq, base, larg, sp.h);
+    if (a > 0) { g.fillStyle = `rgba(30,18,48,${0.35 * a})`; g.fillRect(esq, base, larg, sp.h); }
+    if (dupla) { // a outra folha é a mesma, espelhada
+      g.save();
+      g.translate((x + w) * 32 - sp.ox, 0);
+      g.scale(-1, 1);
+      g.drawImage(Pixel.folha(), sp.x, sp.y, sp.w, sp.h, 0, base, larg, sp.h);
+      if (a > 0) g.fillRect(0, base, larg, sp.h);
+      g.restore();
+    }
+    if (k.trancado && a < 0.3) { // cadeado
+      const cx = x * 32 + 16;
+      const cy = base + 26;
+      g.fillStyle = '#37323f';
+      g.fillRect(cx - 4, cy - 5, 8, 6);
+      g.fillStyle = '#f2bb3f';
+      g.fillRect(cx - 5, cy, 10, 8);
+      g.fillStyle = '#7a4a1c';
+      g.fillRect(cx - 1, cy + 2, 2, 4);
     }
   }
 
@@ -583,7 +692,7 @@ class Mundo {
     }
     for (const k of casa) {
       if (!k.porta) continue;
-      const nome = k.porta.w === 3 ? 'portal' : k.trancado ? 'porta_fechada' : 'porta_aberta';
+      const nome = k.porta.w === 3 ? 'portal' : 'porta_aberta';
       const sp = Pixel.itens[nome];
       this.objetos.push({ sp, folha: Pixel.folha(), x: k.porta.x * T + sp.ox, y: (k.porta.y + 2) * T + sp.oy, prof: (k.porta.y + 2) * T, porta: k });
     }
@@ -634,7 +743,11 @@ class Mundo {
     const breu = this.quartosNoEscuro();
     const visivel = (x, y, lw, lh) => x < ox + w / z && x + lw > ox && y < oy + h / z && y + lh > oy;
     const lista = this.objetos.filter((o) => !(breu.get(o.zona) >= 1) && visivel(o.x, o.y, o.sp.w, o.sp.h));
-    for (const p of this.pessoas.values()) if (!this.escondida(p)) lista.push({ p, prof: (p.py + 1) * 32 + 1 });
+    for (const p of this.pessoas.values()) {
+      if (this.escondida(p)) continue;
+      lista.push({ p, prof: (p.py + 1) * 32 + 1 });
+      if (p.pet) lista.push({ pet: p, prof: (p.pet.y + 1) * 32 });
+    }
     for (const [z, forca] of breu) {
       const k = this.planta.porId.get(z);
       const prof = (k.y + k.h) * 32 + 1;
@@ -644,9 +757,11 @@ class Mundo {
     lista.sort((a, b) => a.prof - b.prof);
     for (const o of lista) {
       if (o.p) { this.desenharPessoa(g, o.p, agora); continue; }
+      if (o.pet) { this.desenharPet(g, o.pet, agora); continue; }
       if (o.breu) { this.desenharBreu(g, o.breu, o.forca); continue; }
       if (o.i?.setup) { Pixel.mesa(g, o.i.setup, o.i.costas, o.x, o.y + 40, agora, o.i.n); continue; }
       const { sp } = o;
+      if (o.porta) this.desenharFolhas(g, o.porta);
       g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, Math.round(o.x), Math.round(o.y), sp.w, sp.h);
       if (sp.tela) this.desenharTela(g, o, agora);
       if (o.porta) {
@@ -726,13 +841,23 @@ class Mundo {
     else if (!parado) pose = [1, 0, 2, 0][Math.floor(p.fase * 2.4) % 4];
     else if (p.emote && p.emote.e === 0 && agora - p.emote.t < 2200) { pose = Math.floor(agora / 180) % 2 ? 4 : 0; d = 0; }
     const corta = agua ? 12 : 0;
+    // O que está na mão: sobe até a boca a cada gole. De costas, o corpo esconde.
+    const bebendo = p.bebeu && agora - p.bebeu.t < 500;
+    const item = bebendo ? p.bebeu.i : p.mao?.i;
+    const naMao = () => {
+      const s = Pixel.itens['mao_' + Casa.COMIDAS[item].t];
+      const mx = bebendo ? [0, -6, 0, 6][d] : [9, -5, 9, 5][d];
+      g.drawImage(Pixel.folha(), s.x, s.y, s.w, s.h, Math.round(x + mx - s.w / 2), y - (bebendo ? 18 : 9) - s.h, s.w, s.h);
+    };
     if (agua) y += 6 + Math.round(Math.sin(agora / 400 + x));
     else if (pose !== 3) {
       g.fillStyle = 'rgba(30,18,48,.28)';
       g.fillRect(x - 8, y - 2, 16, 4);
       g.fillRect(x - 6, y - 3, 12, 6);
     }
+    if (Casa.COMIDAS[item] && d === 2) naMao();
     g.drawImage(p.folha, (d * 5 + pose) * cw, 0, cw, ch - pe + 4 - corta, x - cw / 2, y - ch + pe, cw, ch - pe + 4 - corta);
+    if (Casa.COMIDAS[item] && d !== 2) naMao();
     if (agua) {
       g.fillStyle = 'rgba(201,241,250,.9)';
       g.fillRect(x - 10, y - corta + 3, 20, 1);
@@ -868,6 +993,15 @@ class Mundo {
       });
       y -= lh + 3 * dpr;
       if (p.stream) { y -= pilula('AO VIVO', x, y, { fundo: '#e0443b', px: 9.5, peso: 800 }) + 3 * dpr; }
+      if (p.nota && agora - p.nota < 900) { // tocando violão
+        const t = (agora - p.nota) / 900;
+        g.globalAlpha = 1 - t;
+        fonte(20);
+        g.fillStyle = '#ffd978';
+        g.fillText('♪', x + (16 + Math.sin(t * 6) * 5) * dpr, y - 22 * t * dpr);
+        g.fillStyle = '#fff';
+        g.globalAlpha = 1;
+      }
       if (p.fala && p.fala.ate > agora) this.desenharBalao(g, p.fala.texto, x, y, dpr, fonte);
       else if (p.emote && agora - p.emote.t < 2400) {
         const t = (agora - p.emote.t) / 2400;
@@ -881,7 +1015,7 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela' }[uso.uso];
+      const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });

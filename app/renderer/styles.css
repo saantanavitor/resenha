@@ -256,7 +256,48 @@ input.novo-canal { width: 130px; padding: 3px 8px; }
 /* Transmissão em destaque */
 .palco-foco { right: 15px; top: 70px; width: min(46%, 620px); aspect-ratio: 16 / 10.3; z-index: 3; padding: 0; display: flex; flex-direction: column; background: #000; }
 .palco-foco.grande { left: 15px; right: 15px; bottom: 112px; width: auto; aspect-ratio: auto; }
-.palco-foco video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; }
+.telas { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); grid-auto-flow: dense; gap: 3px; }
+.palco-foco.varias .telas { grid-template-columns: 1fr 1fr; }
+.tela { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #000; }
+.tela video { flex: 1; min-height: 0; width: 100%; object-fit: contain; background: #000; cursor: pointer; }
+.tela .foco-barra { padding: 4px 8px; flex-wrap: nowrap; gap: 6px; font-size: 12px; }
+.tela .foco-barra b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tela .foco-barra input { width: 70px; }
+.tela .stats { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.varias .tela.destaque { grid-column: 1 / -1; grid-row: span 2; order: -1; }
+/* Com várias telas, o nome e o volume ficam por cima da imagem, para sobrar espaço */
+.varias .tela .foco-barra { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; background: rgba(31, 20, 34, .78); }
+.varias .tela .ao-vivo, .varias .tela:not(:hover) .volume, .varias:not(.grande) .tela .stats { display: none; }
+.palco-foco > .foco-barra { flex-wrap: nowrap; }
+.palco-foco > .foco-barra .btn { white-space: nowrap; }
+.palco-foco:not(.varias) > .foco-barra .stats { visibility: hidden; }
+
+.mapa { position: absolute; right: 15px; bottom: 112px; z-index: 2; padding: 5px; line-height: 0; }
+.mapa canvas { cursor: pointer; }
+.mapa .x { position: absolute; top: 2px; right: 2px; background: rgba(43, 29, 47, .85); font-size: 16px; line-height: 1; }
+
+.gl-itens { margin-top: 12px; }
+.gl-itens canvas { height: 44px; width: auto; image-rendering: pixelated; }
+.gl-itens .dec-item { min-height: 84px; padding: 10px 4px 6px; }
+.modal .modal-caixa.sn-caixa { width: max(480px, min(920px, calc(100vw - 32px), calc((100vh - 290px) * 1.86))); }
+#snMesa { width: 100%; display: block; image-rendering: pixelated; cursor: crosshair; touch-action: none; }
+.sn-placar { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.sn-jogador { background: var(--bg-1); padding: 8px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sn-jogador.vez { box-shadow: inset 4px 0 0 var(--acento); }
+.sn-jogador small { color: var(--texto-2); }
+.sn-forca { height: 10px; background: var(--bg-0); margin-top: 8px; }
+.sn-forca div { height: 100%; width: 0; background: var(--acento); }
+.sn-aviso { margin: 10px 0 0; min-height: 1.4em; }
+.vl-acordes { display: grid; grid-template-columns: repeat(10, 1fr); gap: 5px; margin: 12px 0; }
+.vl-acordes .btn { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 2px; }
+.vl-acordes .btn.secundario.sel { background: var(--acento); color: #2b1d2f; }
+.vl-acordes kbd, .corda kbd { font-size: 10px; opacity: .7; }
+.vl-cordas { background: radial-gradient(circle at 72% 50%, #2b1d2f 0 74px, #7d4a2c 75px 84px, #b9763f 85px); padding: 10px 14px; touch-action: none; }
+.corda { display: grid; grid-template-columns: 24px 1fr 18px; align-items: center; gap: 8px; height: 34px; cursor: pointer; color: #fff3dc; font-weight: 700; }
+.corda i { display: block; height: var(--g); background: linear-gradient(#fff3dc, #c9a66b); box-shadow: 0 2px 0 rgba(30, 18, 48, .4); }
+.corda.muda { opacity: .35; }
+.corda.treme i { animation: treme .5s linear; }
+@keyframes treme { 0%, 40%, 80% { transform: translateY(-2px); } 20%, 60% { transform: translateY(2px); } 100% { transform: none; } }
 .palco-foco:fullscreen { width: 100vw; height: 100vh; }
 .palco-foco:fullscreen .foco-barra { opacity: 0; transition: opacity .2s; }
 .palco-foco:fullscreen:hover .foco-barra { opacity: 1; }

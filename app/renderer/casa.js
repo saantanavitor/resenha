@@ -24,7 +24,7 @@ globalThis.Casa = (() => {
     tv_pequena: { nome: 'TV de tubo', w: 1, h: 1, q: 1, uso: 'tv' },
     caixa_som: { nome: 'Caixa de som', w: 1, h: 1, q: 1, uso: 'tv' },
     estante: { nome: 'Estante', w: 2, h: 1, q: 1 },
-    violao: { nome: 'Violão', w: 1, h: 1, q: 1 },
+    violao: { nome: 'Violão', w: 1, h: 1, q: 1, uso: 'violao' },
     teclado: { nome: 'Teclado', w: 2, h: 1, q: 1 },
     halteres: { nome: 'Halteres', w: 1, h: 1, q: 1 },
     fliper1: { nome: 'Fliperama vermelho', w: 1, h: 1, q: 1 },
@@ -91,11 +91,11 @@ globalThis.Casa = (() => {
     mural: { w: 2, h: 0, onde: 'parede', uso: 'chat' },
     armario_par: { w: 2, h: 0, onde: 'parede' },
     telao: { w: 7, h: 0, onde: 'parede', uso: 'tv' },
-    geladeira: { w: 1, h: 1 }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
+    geladeira: { w: 1, h: 1, uso: 'geladeira' }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
     mesa_lan: { w: 2, h: 1, uso: 'tela' }, // desenhada por peças: ver MESA
     escritorio: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 }, trono: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 },
     mesa_jantar: { w: 3, h: 2, tinta: 1 }, vaso: { w: 1, h: 1, senta: 1 }, pia_banheiro: { w: 1, h: 1 }, banheira: { w: 2, h: 1 },
-    sinuca: { w: 4, h: 2 }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
+    sinuca: { w: 4, h: 2, uso: 'sinuca' }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
     churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
     arbusto: { w: 1, h: 1 }, varal: { w: 3, h: 1 }, cerca: { w: 1, h: 1 }, cerca_v: { w: 1, h: 1 }, capacho: { w: 1, h: 1, onde: 'tapete' },
   };
@@ -103,10 +103,13 @@ globalThis.Casa = (() => {
   // Estes também têm as 4 posições (a mesma lista está em GIRAM, no arte/moveis.py).
   for (const t of 'cama cama_casal criado_mudo guarda_roupa escrivaninha mesa_pc mesa_centro tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cachorro cooler rede beliche comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria telescopio cavalete urso gato bicicleta skate barraca esteira trofeus tapete_m tapete_g tapete_felpudo tapete_arco tapete_gato'.split(' ')) MOVEIS[t].giros = 1;
 
+  for (const t of ['frigobar', 'cooler', 'maquina_cafe']) MOVEIS[t].uso = 'geladeira';
+
   const CORES = ['#d9534a', '#e98a3c', '#e8bd45', '#5da862', '#3fa7a3', '#4a7fd0', '#8a62c4', '#e07fa6', '#8d8794', '#e6dcc8'];
   const PISOS = { pis_madeira: 'Madeira', pis_taco: 'Taco', pis_carpete: 'Carpete', pis_xadrez: 'Ladrilho', pis_jogos: 'Neon' };
   const PAREDES = { par_lisa: 'Lisa', par_listras: 'Listrada', par_tijolo: 'Tijolinho' };
 
+  const TINTAS = [...CORES, '#37323f', '#efe9df', '#b9763f', '#7d4a2c', '#d9964a', '#9c9aa6'];
   const AVATAR = {
     cabelo: ['careca', 'curto', 'topete', 'longo', 'cacheado', 'coque', 'moicano', 'bone', 'touca', 'tranca', 'rabo', 'black'],
     acessorio: ['nenhum', 'oculos', 'escuros', 'headset', 'barba', 'chapeu', 'mochila', 'coroa', 'cachecol', 'gatinho'],
@@ -118,23 +121,33 @@ globalThis.Casa = (() => {
     extra: CORES, // boné, touca, fone, mochila, cachecol…
     roupa: ['camiseta', 'regata', 'moletom', 'jaqueta', 'xadrez', 'listrada', 'time', 'havaiana', 'terno', 'vestido', 'jardineira'],
     baixo: ['calca', 'bermuda', 'saia', 'esportiva'],
+    pet: ['nenhum', 'cachorro', 'gato', 'coelho', 'capivara', 'pato', 'tartaruga'], // segue o dono pela casa
+    corPet: TINTAS,
   };
 
+  // O que dá para pegar na geladeira. A arte é mao_<t>, em arte/pets.py.
+  const COMIDAS = [
+    { t: 'cerveja', nome: 'Cerveja' }, { t: 'refri', nome: 'Refrigerante' }, { t: 'agua', nome: 'Água' }, { t: 'suco', nome: 'Suco' },
+    { t: 'energetico', nome: 'Energético' }, { t: 'cafe', nome: 'Café' }, { t: 'sanduiche', nome: 'Sanduíche', come: 1 },
+    { t: 'pizza', nome: 'Pizza', come: 1 }, { t: 'sorvete', nome: 'Sorvete', come: 1 }, { t: 'banana', nome: 'Banana', come: 1 },
+  ];
+  const GOLES = 5; // quantas vezes dá para beber ou morder
+
   // Setup de cada morador na lan house. As peças estão em arte/lan.py, na mesma ordem.
-  const TINTAS = [...CORES, '#37323f', '#efe9df', '#b9763f', '#7d4a2c'];
+  const DA_MESA = TINTAS.slice(0, 14); // as últimas cores são só dos pets: o app 2.2.0 não as conhece
   const MESA = {
     tampo: ['simples', 'gavetas', 'gamer', 'vidro'],
-    corMesa: TINTAS,
+    corMesa: DA_MESA,
     gabinete: ['torre', 'vidro', 'cubo', 'aquario'],
-    corPC: TINTAS,
+    corPC: DA_MESA,
     rgb: [...CORES, 'arco'], // arco = arco-íris, vai mudando de cor
     enfeite: ['nenhum', 'heroi', 'planta', 'trofeu', 'pato', 'gato'],
     monitor: ['unico', 'duplo', 'ultrawide', 'tubo'],
-    corMonitor: TINTAS,
+    corMonitor: DA_MESA,
     jogo: ['tiro', 'corrida', 'futebol', 'blocos', 'nave', 'planilha'],
-    corPad: TINTAS,
+    corPad: DA_MESA,
     cadeira: ['cadeira_gamer', 'escritorio', 'trono', 'poltrona', 'cadeira'],
-    corCadeira: TINTAS,
+    corCadeira: DA_MESA,
   };
 
   // Setup de quem ainda não escolheu.
@@ -385,6 +398,7 @@ globalThis.Casa = (() => {
     for (const ch of String(id)) s = (s * 31 + ch.charCodeAt(0)) >>> 0;
     const r = {};
     for (const k of Object.keys(AVATAR)) { s = (s * 1103515245 + 12345) >>> 0; r[k] = (s >>> 16) % AVATAR[k].length; }
+    r.pet = 0; // o bicho quem escolhe é a pessoa
     return r;
   }
 
@@ -428,7 +442,7 @@ globalThis.Casa = (() => {
   }
 
   return {
-    MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
+    COMIDAS, GOLES, MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
     montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar,
     limparAvatar, avatarPadrao, cabe, limparDecor,
   };

@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import './src/casa.js';
+import './src/sinuca.js';
 
 const { Casa } = globalThis;
 const BASE = process.env.RESENHA_SERVIDOR || 'http://127.0.0.1:8787';
@@ -129,5 +130,13 @@ assert.deepEqual(Casa.acompanhar(a.planta, p50, { x: 20, y: 5, d: 0 }), { x: 20,
 // Expulsar libera o quarto
 a.enviar({ type: 'expulsar', membro: b.id });
 assert.equal((await a.espera('quartos', (m) => m.quartos.length === 1)).quartos[0].dono, a.id);
+
+// Sinuca: a tacada é calculada no servidor e as bolas continuam na mesa
+assert.equal(fs.readFileSync('src/sinuca.js', 'utf8'), fs.readFileSync('../app/renderer/sinuca.js', 'utf8'), 'sinuca.js do app e do servidor estão diferentes');
+const { Sinuca } = globalThis;
+const jogo = Sinuca.tacar(Sinuca.novo(['a', 'b']), ...Sinuca.impulso(0, 1));
+assert.equal(jogo.n, 1);
+assert.ok(jogo.bolas.every(([x, y]) => x > -9 && x < 209 && y > -9 && y < 109));
+assert.notDeepEqual(jogo.bolas[8], Sinuca.novo().bolas[8]);
 console.log('tudo certo ✔');
 process.exit(0);

@@ -5,6 +5,7 @@
 
 import { DurableObject } from 'cloudflare:workers';
 import './casa.js'; // planta da casa, igual à do app (globalThis.Casa)
+import './sinuca.js'; // física e regras, iguais às do app (globalThis.Sinuca)
 import { PAGINA_TV } from './tv.js';
 import { P, TODAS, PADRAO_TODOS, ID_TODOS, permissoes, tem, posicaoMaxima, podeVerCanal } from './permissoes.js';
 
@@ -18,7 +19,7 @@ const ENTRADAS_POR_IP_HORA = 3; // novos membros vindos do mesmo endereço
 const ENTRADAS_POR_GRUPO_HORA = 15; // novos membros no grupo todo
 const MAX_FILA_TV = 50;
 const EMOTES = 8;
-const { Casa } = globalThis;
+const { Casa, Sinuca } = globalThis;
 const CORES = ['#f47b67', '#f8a532', '#48b784', '#45a6d8', '#9b84ec', '#e776b5', '#e8c547', '#5ec4c4'];
 const ALFABETO = 'abcdefghjkmnpqrstuvwxyz23456789'; // sem caracteres ambíguos (0/o, 1/l/i)
 
@@ -268,6 +269,7 @@ export class Grupo extends DurableObject {
     att.casa = pos;
     ws.serializeAttachment(att);
     this.broadcast({ type: 'm', id: att.membro, ...pos, volta: 1 });
+    if (antes === 'jogos' && Casa.zonaEm(this.planta(), pos.x, pos.y) !== 'jogos') this.largarTaco(att.membro);
     this.ocupacaoTv(antes);
     this.ocupacaoTv(Casa.zonaEm(this.planta(), pos.x, pos.y));
   }
@@ -289,9 +291,61 @@ export class Grupo extends DurableObject {
     ws.serializeAttachment(att);
     this.broadcast({ type: 'm', id: att.membro, x, y, d }, ws);
     if (zona !== zonaDe) {
+      if (zonaDe === 'jogos') this.largarTaco(att.membro);
       this.ocupacaoTv(zonaDe);
       this.ocupacaoTv(zona);
     }
+  }
+
+  // ── Sinuca ─────────────────────────────────────────────────────────────────
+  // Uma mesa por casa, com dois lugares. O estado fica guardado para sobreviver à hibernação.
+
+  sinuca() {
+    this.mesaSinuca ||= JSON.parse(this.meta('sinuca') || 'null') || Sinuca.novo();
+    return this.mesaSinuca;
+  }
+
+  salvarSinuca(s, tacada) {
+    this.mesaSinuca = s;
+    this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', 'sinuca', JSON.stringify(s));
+    this.broadcast({ type: 'sinuca', s, tacada });
+  }
+
+  // Saiu da sala, da casa ou fechou a mesa: o lugar fica livre.
+  largarTaco(id, ignorar) {
+    const s = this.sinuca();
+    const i = s.jogadores.indexOf(id);
+    if (i < 0 || (ignorar && this.estadoDe(id, ignorar).casa)) return;
+    const jogadores = s.jogadores.map((j) => (j === id ? null : j));
+    this.salvarSinuca({ ...s, jogadores, vez: 1 - i, grupos: [null, null], venceu: null, aviso: 'Quem quiser pode entrar na mesa.' });
+  }
+
+  jogarSinuca(att, msg, negar) {
+    const p = this.planta();
+    const naSala = (a) => a?.casa && Casa.zonaEm(p, a.casa.x, a.casa.y) === 'jogos';
+    const eu = att.membro;
+    if (!naSala(att)) return negar('Chegue perto da mesa de sinuca.');
+    let s = this.sinuca();
+    if (msg.a === 'levantar') return this.largarTaco(eu);
+    if (msg.a === 'sentar') {
+      if (s.jogadores.includes(eu)) return;
+      const jogadores = s.jogadores.map((j) => (j && naSala(this.estadoDe(j)) ? j : null));
+      const vaga = jogadores.indexOf(null);
+      if (vaga < 0) return negar('A mesa já tem dois jogadores. Dá para assistir.');
+      jogadores[vaga] = eu;
+      s = Sinuca.novo(jogadores); // com gente nova, começa outra partida
+      s.vez = jogadores[0] && jogadores[1] ? 1 - vaga : vaga;
+      return this.salvarSinuca(s);
+    }
+    const i = s.jogadores.indexOf(eu);
+    if (i < 0) return;
+    if (msg.a === 'nova') return this.salvarSinuca({ ...Sinuca.novo(s.jogadores), vez: s.jogadores[1 - i] ? 1 - i : i });
+    if (msg.a !== 'tacar' || s.venceu !== null || s.vez !== i) return;
+    const ang = Number(msg.ang);
+    const f = Number(msg.f);
+    if (!Number.isFinite(ang) || !Number.isFinite(f)) return;
+    const [vx, vy] = Sinuca.impulso(ang, Math.max(0, Math.min(1, f)));
+    this.salvarSinuca(Sinuca.tacar(s, vx, vy), { antes: s.bolas, vx, vy });
   }
 
   // ── TV (YouTube) de cada cômodo ────────────────────────────────────────────
@@ -396,6 +450,7 @@ export class Grupo extends DurableObject {
       membros: this.todosMembros(),
       canais: this.canaisVisiveis(estado, membroId),
       quartos: this.quartos(),
+      sinuca: this.sinuca(),
       tvs: Object.fromEntries([...this.tvs()].map(([z, t]) => [z, this.tvPublica(t)])),
       iceServers: await iceServers(this.env),
     }));
@@ -412,6 +467,7 @@ export class Grupo extends DurableObject {
     // Mensagens frequentes (passos e voz retransmitida): sem ler o banco.
     if (msg.type === 'm') return this.andar(ws, att, msg);
     if (msg.type === 'r') return this.repassarVoz(att, msg);
+    if (msg.type === 'corda') return this.tocarViolao(ws, att, msg);
 
     const estado = this.estado();
     const pode = (perm) => tem(estado, eu, perm);
@@ -468,8 +524,9 @@ export class Grupo extends DurableObject {
 
       case 'voz-sair': {
         const zona = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
-        Object.assign(att, { voz: null, stream: false, casa: null });
+        Object.assign(att, { voz: null, stream: false, casa: null, mao: null });
         ws.serializeAttachment(att);
+        this.largarTaco(eu);
         this.ocupacaoTv(zona);
         break;
       }
@@ -513,6 +570,23 @@ export class Grupo extends DurableObject {
       case 'emote':
         if (!att.casa || !Number.isInteger(msg.e) || msg.e < 0 || msg.e >= EMOTES) return;
         this.broadcast({ type: 'emote', id: eu, e: msg.e });
+        return;
+
+      case 'pegar': { // algo da geladeira; i nulo guarda de volta
+        if (!att.casa) return;
+        att.mao = Casa.COMIDAS[msg.i] ? { i: msg.i, n: Casa.GOLES } : null;
+        break;
+      }
+
+      case 'gole':
+        if (!att.mao) return;
+        att.mao = att.mao.n > 1 ? { ...att.mao, n: att.mao.n - 1 } : null;
+        ws.serializeAttachment(att);
+        this.broadcast({ type: 'gole', id: eu, mao: att.mao });
+        return;
+
+      case 'sinuca':
+        this.jogarSinuca(att, msg, negar);
         return;
 
       case 'quarto-trancar':
@@ -732,6 +806,7 @@ export class Grupo extends DurableObject {
     // Espera o socket sair da lista antes de anunciar que a pessoa ficou offline.
     queueMicrotask(() => {
       this.broadcastEstado(membro, ws);
+      this.largarTaco(membro, ws);
       if (casa) this.ocupacaoTv(Casa.zonaEm(this.planta(), casa.x, casa.y), ws);
     });
   }
@@ -745,6 +820,17 @@ export class Grupo extends DurableObject {
       if (a.voz !== att.voz) continue;
       if (att.voz === 'casa' && !Casa.ouve(this.planta(), att.casa, a.casa)) continue;
       alvo.send(JSON.stringify({ type: 'r', de: att.membro, d: msg.d }));
+    }
+  }
+
+  // Notas do violão: só para quem está ao alcance de ouvir.
+  tocarViolao(ws, att, msg) {
+    const n = Array.isArray(msg.n) ? msg.n.slice(0, 6).filter((m) => Number.isInteger(m) && m >= 36 && m <= 90) : [];
+    if (!att.casa || !n.length) return;
+    const texto = JSON.stringify({ type: 'corda', id: att.membro, n });
+    for (const alvo of this.ctx.getWebSockets()) {
+      const a = alvo !== ws && alvo.deserializeAttachment();
+      if (a && a.casa && Casa.ouve(this.planta(), att.casa, a.casa)) alvo.send(texto);
     }
   }
 
@@ -835,9 +921,9 @@ export class Grupo extends DurableObject {
 
   estadoDe(membroId, ignorar) {
     const ws = this.ctx.getWebSockets(membroId).find((s) => s !== ignorar && s.readyState === WebSocket.OPEN);
-    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null };
-    const { voz, mudo, surdo, stream, casa = null } = ws.deserializeAttachment();
-    return { online: true, voz, mudo, surdo, stream, casa };
+    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null, mao: null };
+    const { voz, mudo, surdo, stream, casa = null, mao = null } = ws.deserializeAttachment();
+    return { online: true, voz, mudo, surdo, stream, casa, mao };
   }
 
   cargosDe(membroId) {

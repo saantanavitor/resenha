@@ -102,6 +102,7 @@ class Conexao {
     this.encerrada = false;
     this.reentrar = null; // { pos } para voltar ao mesmo lugar depois de uma queda
     this.quartos = [];
+    this.sinuca = null; // a mesa da sala de jogos
     this.tvs = new Map(); // zona -> { fila, tocando, pos, em } (em = performance.now() de quando chegou)
   }
 
@@ -187,6 +188,7 @@ class Conexao {
         this.cargos = msg.cargos || [];
         this.membros = new Map(msg.membros.map((m) => [m.id, m]));
         this.quartos = msg.quartos || [];
+        this.sinuca = msg.sinuca || null;
         this.tvs = new Map(Object.entries(msg.tvs || {}).map(([z, t]) => [z, { ...t, em: performance.now() }]));
         this.mensagens.clear();
         this.fimHistorico.clear();
@@ -228,6 +230,22 @@ class Conexao {
         else this.tvs.delete(msg.zona);
         if (this === conexaoAtiva()) renderTv();
         return;
+
+      case 'sinuca':
+        this.sinuca = msg.s;
+        if (this === conexaoAtiva()) aoMudarSinuca(msg.s, msg.tacada);
+        return;
+
+      case 'corda':
+        if (this === conexaoAtiva()) aoTocarem(this, msg);
+        return;
+
+      case 'gole': {
+        const m = this.membros.get(msg.id);
+        if (m) m.mao = msg.mao;
+        if (this === conexaoAtiva()) mundo?.gole(msg.id, msg.mao);
+        return;
+      }
 
       case 'emote':
         if (this === conexaoAtiva()) mundo?.emote(msg.id, msg.e);
@@ -418,7 +436,6 @@ function encerrarChamada(avisar = true) {
   rtc.sair();
   chamada = null;
   focado = null;
-  $('videoFoco').srcObject = null;
   render();
 }
 
@@ -649,44 +666,82 @@ entrada.addEventListener('keydown', (e) => {
 const minhaPrevia = h('video', { autoplay: true, playsinline: true });
 minhaPrevia.muted = true;
 
+const azulejos = new Map(); // id (ou 'eu') -> { el, v, nome, stats, aviso, ... }
+let verMinha = false; // estou vendo a minha própria transmissão
+
+// Uma tela do palco. Clicar destaca; dois cliques abrem em tela cheia.
+function criarAzulejo(id) {
+  const minha = id === 'eu';
+  const v = h('video', { autoplay: true, playsinline: true });
+  v.muted = minha;
+  const a = { v, nome: h('b'), stats: h('span', { class: 'stats' }) };
+  const volume = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, 'aria-label': 'Volume da transmissão' });
+  volume.oninput = () => { v.volume = Number(volume.value); };
+  a.el = h('div', { class: 'tela' }, v, h('div', { class: 'foco-barra' },
+    h('span', { class: 'ao-vivo' }, 'AO VIVO'), a.nome, h('span', { class: 'espaco' }), a.stats,
+    minha ? null : h('label', { class: 'volume' }, '🔊 ', volume),
+    h('button', { class: 'x', title: minha ? 'Parar de ver a minha tela (a transmissão continua)' : 'Parar de assistir', onclick: () => fecharTela(id) }, '×')));
+  v.onclick = () => { focado = focado === id || azulejos.size < 2 ? null : id; render(); };
+  v.ondblclick = () => (document.fullscreenElement ? document.exitFullscreen() : a.el.requestFullscreen());
+  return a;
+}
+
+function fecharTela(id) {
+  if (id === 'eu') verMinha = false;
+  else chamada?.rtc.pararDeAssistir(id);
+  render();
+}
+
 function renderPalco() {
   const rtc = chamada?.rtc;
   const c = chamada?.conexao;
-  if (focado && !rtc?.assistindo.has(focado)) focado = null;
-  if (rtc && !focado && rtc.assistindo.size) focado = [...rtc.assistindo.keys()].pop();
-  const assist = focado && rtc?.assistindo.get(focado);
-  $('palcoFoco').hidden = !assist;
-  const v = $('videoFoco');
-  if (assist) {
-    if (v.srcObject !== assist.stream) v.srcObject = assist.stream || null;
-    v.volume = Number($('focoVolume').value);
-    v.muted = surdo;
-    const saida = prefs.get('saida', '');
-    if (v.setSinkId && v.sinkId !== saida) v.setSinkId(saida).catch(() => {});
-    $('focoNome').textContent = assist.stream ? (c.membros.get(focado)?.nome || '') : `Conectando à tela de ${c.membros.get(focado)?.nome || ''}…`;
-  } else {
-    v.srcObject = null;
-  }
-  // A transmissão também aparece na TV do cômodo, dentro do mapa.
   const minha = rtc?.tela || null;
+  if (!minha) verMinha = false;
   if (minhaPrevia.srcObject !== minha) { minhaPrevia.srcObject = minha; if (minha) minhaPrevia.play().catch(() => {}); }
-  if (mundo) mundo.video = assist?.stream ? { zona: mundo.zonaDe(c.eu), el: v } : minha ? { zona: mundo.zonaDe(c.eu), el: minhaPrevia } : null;
+  const ids = [...(rtc ? rtc.assistindo.keys() : []), ...(verMinha ? ['eu'] : [])];
+  for (const [id, a] of azulejos) if (!ids.includes(id)) { a.v.srcObject = null; a.el.remove(); azulejos.delete(id); }
+  if (!azulejos.has(focado) && !ids.includes(focado)) focado = null;
+  const saida = prefs.get('saida', '');
+  for (const id of ids) {
+    if (!azulejos.has(id)) {
+      azulejos.set(id, criarAzulejo(id));
+      $('telas').append(azulejos.get(id).el);
+    }
+    const a = azulejos.get(id);
+    const stream = id === 'eu' ? minha : rtc.assistindo.get(id).stream;
+    if (a.v.srcObject !== stream) a.v.srcObject = stream || null;
+    if (id !== 'eu') {
+      a.v.muted = surdo;
+      if (a.v.setSinkId && a.v.sinkId !== saida) a.v.setSinkId(saida).catch(() => {});
+    }
+    const nome = c.membros.get(id)?.nome || '';
+    a.nome.textContent = id === 'eu' ? 'Sua tela' : stream ? nome : `Conectando à tela de ${nome}…`;
+    a.el.classList.toggle('destaque', focado === id);
+  }
+  $('palcoFoco').hidden = !ids.length;
+  $('palcoFoco').classList.toggle('varias', ids.length > 1);
+  $('btnPararAssistir').textContent = ids.length > 1 ? 'Fechar todas' : 'Fechar';
+  // A transmissão também aparece na TV do cômodo, dentro do mapa.
+  const naTv = focado && focado !== 'eu' ? focado : ids.find((id) => id !== 'eu' && azulejos.get(id).v.srcObject);
+  const el = naTv ? azulejos.get(naTv).v : minha ? minhaPrevia : null;
+  if (mundo) mundo.video = el ? { zona: mundo.zonaDe(c.eu), el } : null;
 }
 
-$('btnPararAssistir').onclick = () => {
-  if (chamada && focado) chamada.rtc.pararDeAssistir(focado);
-  focado = null;
-  render();
-};
+$('btnPararAssistir').onclick = () => { for (const id of [...azulejos.keys()]) fecharTela(id); };
 $('btnTelaCheia').onclick = () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else $('palcoFoco').requestFullscreen();
 };
-$('videoFoco').ondblclick = () => $('btnTelaCheia').click();
-$('focoVolume').oninput = () => ($('videoFoco').volume = Number($('focoVolume').value));
+
 setInterval(async () => {
-  if (!chamada || !focado || $('palcoFoco').hidden) return;
-  $('focoStats').textContent = await chamada.rtc.estatisticas(focado);
+  const rtc = chamada?.rtc;
+  if (!rtc) return;
+  for (const [id, a] of azulejos) {
+    if (id === 'eu') {
+      const f = rtc.tela?.getVideoTracks()[0]?.getSettings();
+      a.stats.textContent = f ? `${f.width}×${f.height} · ${rtc.espectadores.size} assistindo` : '';
+    } else a.stats.textContent = await rtc.estatisticas(id);
+  }
 }, 1000);
 
 function renderFala() {
@@ -712,7 +767,7 @@ function aplicarAudio() {
     chamada.rtc.setSurdo(surdo);
     chamada.conexao.enviar({ type: 'voz-estado', mudo, surdo });
   }
-  $('videoFoco').muted = surdo;
+  renderPalco();
   renderUsuario();
   renderTv();
 }
@@ -1227,7 +1282,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalMesa']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalMesa', 'modalGeladeira', 'modalViolao']) $(id).hidden = true;
+  fecharSinuca();
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;
 });
