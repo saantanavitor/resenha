@@ -34,7 +34,7 @@ PALETA = {
 }
 ACESO = {'luz', 'neon', 'tela', 'brasa', 'espuma'}  # não recebem sombra
 # Cores trocadas pelo app: cada uma vira uma chave (vermelho = material, verde = tom 0..4, azul = 1).
-CHAVES = ['tinta', 'tinta_clara', 'k_pele', 'k_cabelo', 'k_blusa', 'k_calca', 'k_sapato', 'k_extra', 'k_olho', 'k_boca']
+CHAVES = ['tinta', 'tinta_clara', 'k_pele', 'k_cabelo', 'k_blusa', 'k_calca', 'k_sapato', 'k_extra', 'k_olho', 'k_boca', 'k_pele2', 'k_roupa', 'k_roupa2', 'k_saia']
 SOMBRA = (30, 18, 48, 78)
 
 

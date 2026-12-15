@@ -139,6 +139,8 @@ button.placa:disabled { cursor: not-allowed; opacity: .7; }
 /* Visual */
 .av-editor { display: grid; grid-template-columns: 170px 1fr; gap: 20px; }
 .av-previa { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--bg-0); padding: 12px; align-self: start; }
+#avOpcoes { min-height: 330px; margin-top: 12px; }
+.av-nota { color: var(--texto-2); font-size: 13px; }
 .av-grupo { margin-bottom: 12px; }
 .av-grupo .rotulo { display: block; font-size: 12px; font-weight: 700; color: var(--texto-2); margin-bottom: 5px; }
 .av-estilos { display: flex; flex-wrap: wrap; gap: 5px; }

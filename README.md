@@ -17,12 +17,13 @@ O app se atualiza sozinho quando sai uma versão nova.
 ## O que tem na casa
 
 - **Quartos**: cada morador ganha um. Dá para decorar (móveis, tapetes, parede e piso), trancar a
-  porta e pôr gente para fora. Quem chega numa porta trancada bate com **E**.
+  porta e pôr gente para fora. Quarto trancado fica no escuro para quem está fora; para entrar,
+  bate-se na porta com **E**.
 - **Áreas comuns**: sala, cozinha, banheiro, sala de jogos, cinema e quintal. Em cômodo fechado
   todos se ouvem; no corredor e no quintal a voz diminui com a distância.
 - **TV**: qualquer cômodo (e o quintal) toca vídeos do YouTube com fila, sincronizados para quem
   está ali. O volume é de cada um. Sem ninguém no cômodo, o vídeo pausa sozinho.
-- **Visual**: cabelo, acessório e cores do seu boneco. Clique no seu nome, na barra de baixo.
+- **Visual**: cabelo, roupas, acessório e cores do seu boneco. Clique no seu nome, na barra de baixo.
 - **Teclas**: M microfone, E usar ou bater, 1 a 8 reações, Enter chat, Tab painel lateral,
   roda do mouse zoom.
 - **Chat** com canais de texto; a mensagem também vira balão em cima do boneco.

@@ -21,6 +21,8 @@ const Pixel = (() => {
   }
   const clarear = (hex) => '#' + rgb(hex).map((v) => Math.round(v + (255 - v) * 0.22).toString(16).padStart(2, '0')).join('');
 
+  const escurecer = (hex) => '#' + rgb(hex).map((v) => Math.round(v * 0.68).toString(16).padStart(2, '0')).join('');
+
   let folhaItens = null;
   let dadosItens = null;
   let dadosGente = null;
@@ -71,8 +73,10 @@ const Pixel = (() => {
     const { cel: [cw, ch], camadas } = S.gente;
     const W = dadosGente.width;
     const acc = A.acessorio[av.acessorio];
-    const embaixo = ['barba', 'mochila'].includes(acc);
-    const usar = ['corpo', embaixo && acc, A.cabelo[av.cabelo], !embaixo && acc].filter((n) => camadas.includes(n));
+    const embaixo = ['barba', 'mochila', 'cachecol'].includes(acc);
+    const roupa = A.roupa[av.roupa || 0];
+    const baixo = roupa === 'vestido' || roupa === 'jardineira' ? null : A.baixo[av.baixo || 0]; // peça única
+    const usar = ['corpo', baixo, roupa, embaixo && acc, A.cabelo[av.cabelo], !embaixo && acc].filter((n) => camadas.includes(n));
     const d = new ImageData(W, ch);
     for (const nome of usar) {
       const ini = camadas.indexOf(nome) * ch * W * 4;
@@ -83,6 +87,7 @@ const Pixel = (() => {
     trocar(d.data, {
       k_pele: A.pele[av.pele], k_cabelo: A.corCabelo[av.corCabelo], k_blusa: A.blusa[av.blusa], k_calca: A.calca[av.calca],
       k_sapato: A.sapato[av.sapato], k_extra: A.extra[av.extra], k_olho: '#2a2030', k_boca: '#e58a78',
+      k_pele2: A.pele[av.pele], k_roupa: A.blusa[av.blusa], k_roupa2: escurecer(A.blusa[av.blusa]), k_saia: A.calca[av.calca],
     });
     const antes = new Uint8ClampedArray(d.data);
     for (let y = 0; y < ch; y++) {
@@ -107,11 +112,11 @@ const Pixel = (() => {
     return t;
   }
 
-  // Rosto para o chat e as listas.
-  function retrato(av, classe = 'retrato') {
+  // Rosto para o chat e as listas; y = 27 mostra as roupas.
+  function retrato(av, classe = 'retrato', y = 12) {
     const c = tela(26, 26);
     c.className = classe;
-    if (folhaItens) c.getContext('2d').drawImage(pessoa(av), 11, 12, 26, 26, 0, 0, 26, 26);
+    if (folhaItens) c.getContext('2d').drawImage(pessoa(av), 11, y, 26, 26, 0, 0, 26, 26);
     return c;
   }
 
@@ -327,7 +332,7 @@ class Mundo {
 
   pessoaEm(t) {
     return [...this.pessoas.values()].sort((a, b) => b.py - a.py)
-      .find((p) => Math.abs(t.fx - (p.px + 0.5)) < 0.42 && t.fy > p.py - 0.6 && t.fy < p.py + 0.85);
+      .find((p) => !this.escondida(p) && Math.abs(t.fx - (p.px + 0.5)) < 0.42 && t.fy > p.py - 0.6 && t.fy < p.py + 0.85);
   }
 
   // ── Simulação ──────────────────────────────────────────────────────────────
@@ -511,12 +516,20 @@ class Mundo {
     g.drawImage(this.base, 0, 0);
     if (this.edicao) this.desenharGrade(g);
 
+    const breu = this.quartosNoEscuro();
     const visivel = (x, y, lw, lh) => x < ox + w / z && x + lw > ox && y < oy + h / z && y + lh > oy;
-    const lista = this.objetos.filter((o) => visivel(o.x, o.y, o.sp.w, o.sp.h));
-    for (const p of this.pessoas.values()) lista.push({ p, prof: (p.py + 1) * 32 + 1 });
+    const lista = this.objetos.filter((o) => !(breu.get(o.zona) >= 1) && visivel(o.x, o.y, o.sp.w, o.sp.h));
+    for (const p of this.pessoas.values()) if (!this.escondida(p)) lista.push({ p, prof: (p.py + 1) * 32 + 1 });
+    for (const [z, forca] of breu) {
+      const k = this.planta.porId.get(z);
+      const prof = (k.y + k.h) * 32 + 1;
+      lista.push({ breu: k, forca, prof });
+      for (const o of lista) if (o.porta === k) o.prof = Math.max(o.prof, prof + 1); // a porta fica à vista
+    }
     lista.sort((a, b) => a.prof - b.prof);
     for (const o of lista) {
       if (o.p) { this.desenharPessoa(g, o.p, agora); continue; }
+      if (o.breu) { this.desenharBreu(g, o.breu, o.forca); continue; }
       const { sp } = o;
       g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, Math.round(o.x), Math.round(o.y), sp.w, sp.h);
       if (sp.tela) this.desenharTela(g, o, agora);
@@ -532,6 +545,52 @@ class Mundo {
     // Textos em resolução cheia, por cima de tudo
     g.setTransform(1, 0, 0, 1, 0, 0);
     this.desenharTextos(g, (x, y) => [(x - ox) * z, (y - oy) * z], dpr, agora);
+  }
+
+  // Quarto trancado fica no escuro para quem não pode entrar. Quem já está dentro enxerga.
+  noEscuro(k) {
+    return !!k?.trancado && !!this.eu && this.zonaDe(this.eu) !== k.id && !Casa.podeEntrar(this.planta, k.id, this.eu, this.liberado);
+  }
+
+  escondida(p) {
+    return p.id !== this.eu && this.noEscuro(this.planta.porId.get(Casa.zonaEm(this.planta, Math.round(p.px), Math.round(p.py))));
+  }
+
+  // zona -> 0..1: a luz apaga e acende aos poucos.
+  quartosNoEscuro() {
+    this.breu ||= new Map();
+    for (const z of this.breu.keys()) if (!this.planta.porId.has(z)) this.breu.delete(z);
+    for (const k of this.planta.comodos) {
+      if (!k.dono && !this.breu.has(k.id)) continue;
+      const v = (this.breu.get(k.id) || 0) + (this.noEscuro(k) ? 0.07 : -0.07);
+      if (v <= 0) this.breu.delete(k.id);
+      else this.breu.set(k.id, Math.min(1, v));
+    }
+    return this.breu;
+  }
+
+  desenharBreu(g, k, forca) {
+    const x = (k.x - 1) * 32 + 22;
+    const y = k.y * 32 - 64;
+    const w = (k.x + k.w) * 32 + 10 - x;
+    const h = k.h * 32 + 64;
+    g.globalAlpha = forca;
+    g.fillStyle = '#1b1220';
+    g.fillRect(x, y, w, h);
+    g.fillStyle = '#23182a';
+    g.fillRect(x, y + 64, w, h - 64);
+    // Cadeado em pixel no meio
+    const cx = Math.round(x + w / 2);
+    const cy = Math.round(y + 64 + (h - 64) / 2);
+    g.fillStyle = '#4a3556';
+    g.fillRect(cx - 8, cy - 14, 3, 12);
+    g.fillRect(cx + 5, cy - 14, 3, 12);
+    g.fillRect(cx - 6, cy - 17, 12, 3);
+    g.fillRect(cx - 12, cy - 4, 24, 17);
+    g.fillStyle = '#23182a';
+    g.fillRect(cx - 2, cy + 1, 4, 4);
+    g.fillRect(cx - 1, cy + 5, 2, 4);
+    g.globalAlpha = 1;
   }
 
   desenharPessoa(g, p, agora) {
@@ -657,6 +716,7 @@ class Mundo {
 
     const ordem = [...this.pessoas.values()].sort((a, b) => a.py - b.py);
     for (const p of ordem) {
+      if (this.escondida(p)) continue;
       const [x, y0] = tela(p.px * 32 + 16, p.topo ?? p.py * 32);
       let y = y0 - 9 * dpr;
       const fala = this.cbs.falando?.(p.id);

@@ -679,16 +679,19 @@ $('decSalvar').onclick = () => {
 
 // ── Visual do personagem ─────────────────────────────────────────────────────
 let visual = null;
+let abaVisual = 'rosto';
 const NOMES_VISUAL = {
-  cabelo: ['Careca', 'Curto', 'Topete', 'Longo', 'Cacheado', 'Coque', 'Moicano', 'Boné', 'Touca', 'Tranças'],
-  acessorio: ['Nenhum', 'Óculos', 'Óculos escuros', 'Headset', 'Barba', 'Chapéu de palha', 'Mochila'],
+  cabelo: ['Careca', 'Curto', 'Topete', 'Longo', 'Cacheado', 'Coque', 'Moicano', 'Boné', 'Touca', 'Tranças', 'Rabo de cavalo', 'Black power'],
+  acessorio: ['Nenhum', 'Óculos', 'Óculos escuros', 'Headset', 'Barba', 'Chapéu de palha', 'Mochila', 'Coroa', 'Cachecol', 'Orelhas de gato'],
+  roupa: ['Camiseta', 'Regata', 'Moletom', 'Jaqueta', 'Xadrez', 'Listrada', 'Camisa de time', 'Havaiana', 'Terno', 'Vestido', 'Jardineira'],
+  baixo: ['Calça', 'Bermuda', 'Saia', 'Calça esportiva'],
 };
 
 function abrirAvatar() {
   const c = conexaoAtiva();
   const eu = c?.membros.get(c.eu);
   if (!eu) return;
-  visual = { ...avatarDe(eu) };
+  visual = { ...Casa.limparAvatar(avatarDe(eu)) };
   $('modalAvatar').hidden = false;
   renderVisual();
 }
@@ -697,17 +700,26 @@ function renderVisual() {
   const estilo = (k, titulo) => h('div', { class: 'av-grupo' }, h('span', { class: 'rotulo' }, titulo),
     h('div', { class: 'av-estilos' }, NOMES_VISUAL[k].map((nome, i) => h('button', {
       class: 'av-estilo' + (visual[k] === i ? ' sel' : ''), title: nome, 'aria-label': nome, onclick: () => { visual[k] = i; renderVisual(); },
-    }, Pixel.retrato({ ...visual, [k]: i })))));
+    }, ['roupa', 'baixo'].includes(k)
+      ? Pixel.retrato({ ...visual, cabelo: 1, acessorio: 0, [k]: i }, 'retrato', 27)
+      : Pixel.retrato({ ...visual, [k]: i })))));
   const cor = (k, titulo) => {
     const el = h('div', { class: 'cores' });
     cores(el, Casa.AVATAR[k], visual[k], (i) => { visual[k] = i; renderVisual(); });
     return h('div', { class: 'av-grupo' }, h('span', { class: 'rotulo' }, titulo), el);
   };
-  $('avOpcoes').replaceChildren(
-    estilo('cabelo', 'Cabelo'), estilo('acessorio', 'Acessório'),
-    cor('pele', 'Pele'), cor('corCabelo', 'Cor do cabelo'), cor('blusa', 'Camiseta'), cor('calca', 'Calça'), cor('sapato', 'Tênis'),
-    cor('extra', 'Boné, touca, fone e mochila'));
+  const pecaUnica = ['vestido', 'jardineira'].includes(Casa.AVATAR.roupa[visual.roupa]);
+  for (const b of document.querySelectorAll('[data-visual]')) marcar(b, 'ativa', b.dataset.visual === abaVisual);
+  $('avOpcoes').replaceChildren(...(abaVisual === 'rosto' ? [
+    estilo('cabelo', 'Cabelo'), cor('corCabelo', 'Cor do cabelo'), cor('pele', 'Pele'),
+    estilo('acessorio', 'Acessório'), cor('extra', 'Cor do acessório, boné ou touca'),
+  ] : [
+    estilo('roupa', 'Parte de cima'), cor('blusa', 'Cor de cima'),
+    pecaUnica ? h('p', { class: 'av-nota' }, 'Vestido e jardineira já vestem a parte de baixo.') : estilo('baixo', 'Parte de baixo'),
+    Casa.AVATAR.roupa[visual.roupa] === 'vestido' ? '' : cor('calca', 'Cor de baixo'), cor('sapato', 'Tênis'),
+  ]));
 }
+for (const b of document.querySelectorAll('[data-visual]')) b.onclick = () => { abaVisual = b.dataset.visual; renderVisual(); };
 $('avSorte').onclick = () => {
   for (const [k, lista] of Object.entries(Casa.AVATAR)) visual[k] = Math.floor(Math.random() * lista.length);
   renderVisual();
