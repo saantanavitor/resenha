@@ -1227,7 +1227,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalMesa']) $(id).hidden = true;
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;
 });

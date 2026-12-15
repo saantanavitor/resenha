@@ -116,6 +116,23 @@ button.placa:disabled { cursor: not-allowed; opacity: .7; }
 #tvTempo { width: 100%; accent-color: var(--acento); margin: 0 0 6px; }
 .tv-botoes { align-items: center; }
 .tv-painel > * { flex: none; }
+.tv-nome { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tv-nome b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-nome small { display: none; color: var(--texto-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-botoes .btn svg { display: none; width: 16px; height: 16px; fill: currentColor; stroke: none; }
+.av-giro #msLado { width: auto; }
+/* Minimizado: capa com o vídeo, título e controles numa barrinha */
+.tv-painel.mini { width: 350px; display: grid; grid-template-columns: 128px 1fr; gap: 2px 10px; padding: 8px; overflow: hidden; }
+.tv-painel.mini .tv-video { grid-column: 1; grid-row: 1 / 3; width: 128px; height: 72px; align-self: center; }
+.tv-painel.mini header { grid-column: 2; grid-row: 1; gap: 2px; min-width: 0; }
+.tv-painel.mini #tvControles { grid-column: 2; grid-row: 2; min-width: 0; }
+.tv-painel.mini .tv-nome b { font-size: 13px; }
+.tv-painel.mini .tv-nome small { display: block; font-size: 11px; }
+.tv-painel.mini #tvTempo { height: 10px; margin: 0 0 2px; display: block; }
+.tv-painel.mini #tvForm, .tv-painel.mini .tv-lista, .tv-painel.mini #tvDesligar, .tv-painel.mini .tv-botoes .btn span { display: none; }
+.tv-painel.mini .tv-botoes .btn svg { display: block; }
+.tv-painel.mini .tv-botoes .btn { padding: 4px 10px; }
+.tv-painel.mini #tvVolume { width: 64px; }
 .tv-lista { flex: 1 1 auto; min-height: 120px; overflow-y: auto; background: var(--bg-0); padding: 8px; }
 .tv-lista h3 { margin: 10px 0 4px; font-size: 12px; color: var(--texto-2); }
 .tv-lista h3:first-child { margin-top: 0; }
@@ -156,7 +173,13 @@ button.placa:disabled { cursor: not-allowed; opacity: .7; }
 .av-caixa .av-editor { flex: 1; min-height: 0; }
 .av-lado { display: flex; flex-direction: column; min-height: 0; }
 .av-lado .abas { margin-top: 0; flex: none; }
-#avOpcoes { flex: 1; min-height: 0; margin-top: 12px; overflow-y: scroll; padding: 2px 6px 2px 2px; }
+#msPrevia { width: 240px; height: 336px; image-rendering: pixelated; }
+.av-editor.ms-editor { grid-template-columns: 264px 1fr; }
+.ms-tipos { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.ms-tipos .dec-item { min-height: 88px; background: var(--bg-1); }
+.ms-tipos .dec-item:hover { background: var(--bg-4); }
+.ms-tipos .dec-item canvas { height: 56px; width: 100%; }
+.av-opcoes { flex: 1; min-height: 0; margin-top: 12px; overflow-y: scroll; padding: 2px 6px 2px 2px; }
 #avPrevia { width: 192px; height: 240px; cursor: grab; touch-action: none; }
 #avPrevia:active { cursor: grabbing; }
 .av-giro { display: flex; align-items: center; gap: 6px; }

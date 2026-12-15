@@ -57,7 +57,7 @@ const Pixel = (() => {
   function folha(c = 0) {
     if (!tingidas.has(c)) {
       const d = new ImageData(new Uint8ClampedArray(dadosItens.data), dadosItens.width, dadosItens.height);
-      trocar(d.data, { tinta: Casa.CORES[c], tinta_clara: clarear(Casa.CORES[c]) });
+      trocar(d.data, { tinta: Casa.TINTAS[c], tinta_clara: clarear(Casa.TINTAS[c]) });
       const t = tela(d.width, d.height);
       t.getContext('2d').putImageData(d, 0, 0);
       tingidas.set(c, t);
@@ -128,7 +128,117 @@ const Pixel = (() => {
     return k;
   }
 
-  return { iniciar, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
+  // ── Mesa gamer ─────────────────────────────────────────────────────────────
+  const corRgb = (c, agora, n = 0) => (c < Casa.CORES.length ? c : Math.floor(agora / 260 + n) % 8);
+  const SOBE = [0, 0, -8, 1]; // altura de cada gabinete em relação à torre, para o enfeite
+
+  // Desenha o setup com a base da mesa em (x, y). costas: quem joga está atrás da mesa.
+  function mesa(g, s, costas, x, y, agora, n = 0) {
+    const lado = costas ? '_c' : '_f';
+    const por = (nome, c, dy = 0) => {
+      const p = S.itens['lan_' + nome + lado];
+      g.drawImage(folha(c), p.x, p.y, p.w, p.h, x + p.ox, y + p.oy - dy, p.w, p.h);
+      return p;
+    };
+    const luz = corRgb(s.rgb, agora, n);
+    por('tampo' + s.tampo, s.corMesa);
+    por('fita', luz);
+    if (costas) por('teclado', s.corPad);
+    por('gab' + s.gabinete, s.corPC);
+    por('rgb' + s.gabinete, luz);
+    if (s.enfeite) por('enf' + s.enfeite, 0, SOBE[s.gabinete]);
+    const m = por('mon' + s.monitor, s.corMonitor);
+    if (costas) { if (s.monitor !== 3) por('logo', luz); return; }
+    const [tx, ty, tw, th] = m.tela;
+    jogo(g, s.jogo, x + m.ox + tx, y + m.oy + ty, tw, th, agora + n * 777);
+    por('teclado', s.corPad);
+  }
+
+  // O joguinho que passa no monitor.
+  function jogo(g, tipo, x, y, w, h, t) {
+    const r = (cor, a, b, c, d) => {
+      const x0 = Math.max(0, Math.round(a));
+      const y0 = Math.max(0, Math.round(b));
+      const x1 = Math.min(w, Math.round(a + c));
+      const y1 = Math.min(h, Math.round(b + d));
+      if (x1 <= x0 || y1 <= y0) return;
+      g.fillStyle = cor;
+      g.fillRect(x + x0, y + y0, x1 - x0, y1 - y0);
+    };
+    const vai = (ms, ate) => ((t / ms) % 1) * ate;
+    const onda = (ms, k = 0) => Math.sin(t / ms + k);
+    const meio = w / 2;
+    switch (Casa.MESA.jogo[tipo]) {
+      case 'tiro': {
+        r('#8fc7e0', 0, 0, w, h); r('#c9a66b', 0, h * 0.55, w, h); r('#9b7a4a', 2, h * 0.3, 6, h * 0.35); r('#9b7a4a', w - 9, h * 0.2, 7, h * 0.45);
+        const ix = meio + onda(700) * w * 0.28;
+        r('#3b3340', ix - 1, h * 0.4, 3, 5); r('#e0b088', ix - 1, h * 0.4 - 2, 3, 2);
+        if (t % 900 < 120) r('#ffe08a', meio + 2, h - 6, 4, 3);
+        r('#37323f', meio + 3, h - 4, 3, 4);
+        r('#ffffff', meio - 2, h / 2, 5, 1); r('#ffffff', meio, h / 2 - 2, 1, 5);
+        r('#d5493f', 1, h - 2, 7, 1);
+        break;
+      }
+      case 'corrida': {
+        r('#6fb6e8', 0, 0, w, h); r('#5da862', 0, h * 0.4, w, h);
+        for (let i = Math.floor(h * 0.4); i < h; i++) {
+          const f = (i - h * 0.4) / (h * 0.6);
+          const cx = meio + onda(1500) * (1 - f) * 6;
+          const l = 2 + f * w * 0.34;
+          r('#5b5664', cx - l, i, l * 2, 1);
+          if ((i * 1.5 - t / 45) % 6 < -3) { r('#efe9df', cx, i, 1, 1); r('#d5493f', cx - l - 1, i, 1, 1); r('#d5493f', cx + l, i, 1, 1); }
+        }
+        const cx = meio + onda(600) * 3;
+        r('#d5493f', cx - 3, h - 5, 7, 3); r('#37323f', cx - 3, h - 2, 2, 1); r('#37323f', cx + 2, h - 2, 2, 1);
+        break;
+      }
+      case 'futebol': {
+        for (let i = 0; i < w; i += 8) r(i % 16 ? '#4c9e54' : '#57ab5f', i, 0, 8, h);
+        r('#dff0dc', meio, 0, 1, h); r('#dff0dc', 0, h / 2 - 3, 1, 7); r('#dff0dc', w - 1, h / 2 - 3, 1, 7);
+        for (let i = 0; i < 4; i++) {
+          r('#f2bb3f', w * (0.15 + i * 0.17) + onda(500, i) * 3, h * (0.2 + ((i * 7) % 5) * 0.15) + onda(640, i * 2) * 2, 2, 2);
+          r('#3f73c4', w * (0.85 - i * 0.17) + onda(560, i * 3) * 3, h * (0.25 + ((i * 3) % 5) * 0.14) + onda(480, i) * 2, 2, 2);
+        }
+        r('#ffffff', meio + onda(900) * w * 0.35, h / 2 + onda(610) * h * 0.3, 1, 1);
+        break;
+      }
+      case 'blocos': {
+        r('#8fc7f0', 0, 0, w, h); r('#ffffff', w - vai(9000, w + 10), 2, 7, 2);
+        const p = Math.floor(t / 260);
+        for (let i = 0; i < w / 3 + 1; i++) {
+          const alt = 5 + Math.round(Math.sin((i + p) * 0.5) * 1.5 + Math.sin((i + p) * 0.23) * 1.5);
+          r('#7d4a2c', i * 3, h - alt, 3, alt); r('#5da862', i * 3, h - alt, 3, 1);
+          if ((i + p) % 9 === 0) { r('#5a3426', i * 3 + 1, h - alt - 3, 1, 3); r('#4c9e54', i * 3 - 1, h - alt - 5, 5, 3); }
+        }
+        r('#3fa7a3', meio - 1, h - 11 + Math.abs(onda(160)) * -2, 2, 3); r('#e0b088', meio - 1, h - 13 + Math.abs(onda(160)) * -2, 2, 2);
+        break;
+      }
+      case 'nave': {
+        r('#120f24', 0, 0, w, h);
+        for (let i = 0; i < 9; i++) r('#cfd6ff', (i * 13.7) % w, (i * 5.3 + t / (90 + i * 12)) % h, 1, 1);
+        for (let i = 0; i < 4; i++) r(['#ee85a5', '#57c98a'][i % 2], w * (0.2 + i * 0.18) + onda(800) * 3, 2 + (i % 2) * 3, 3, 2);
+        const nx = meio + onda(800, 1) * w * 0.3;
+        r('#ffe08a', nx, h - 5 - vai(420, h), 1, 3);
+        r('#a9b4c4', nx - 2, h - 3, 5, 2); r('#43bcc9', nx, h - 4, 1, 2);
+        break;
+      }
+      default: // planilha: alguém precisa trabalhar
+        r('#f4f4f0', 0, 0, w, h); r('#2f8a5f', 0, 0, w, 2);
+        for (let i = 4; i < h; i += 3) r('#cfcfca', 0, i, w, 1);
+        for (let i = 6; i < w; i += 7) r('#cfcfca', i, 2, 1, h);
+        for (let i = 0; i < Math.floor(t / 400) % 12; i++) r('#6b6673', 8 + (i % 3) * 7, 5 + Math.floor(i / 3) * 3, 4, 1);
+    }
+  }
+
+  // Uma peça sozinha, para os botões do editor.
+  function peca(nome, c) {
+    const p = S.itens[nome];
+    const k = tela(p.w, p.h);
+    k.getContext('2d').drawImage(folha(c), p.x, p.y, p.w, p.h, 0, 0, p.w, p.h);
+    return k;
+  }
+
+  return { mesa, jogo, peca, iniciar, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
 })();
 
 const EMOTES = ['👋', '😂', '❤️', '👍', '🔥', '🍺', '💤', '🎉'];
@@ -267,7 +377,7 @@ class Mundo {
       const dy = Math.max(i.y - p.y, 0, p.y - (i.y + Math.max(1, b.h) - 1));
       const dist = Math.hypot(dx, dy);
       if (dist <= 1.5 && (!melhor || dist < melhor.dist)) melhor = { uso: m.uso, item: i, dist, x: i.x + b.w / 2, y: i.y - 1.2 };
-      if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.t === 'mesa_lan' ? 8.95 : 2.75 }); // sem cobrir o rosto de quem joga
+      if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.costas ? 2.75 : 8.95, minha: i.dono === this.eu }); // sem cobrir o rosto de quem joga
     }
     return melhor;
   }
@@ -458,6 +568,10 @@ class Mundo {
     this.objetos = [];
     for (const i of p.itens) {
       const m = Casa.MOVEIS[i.t];
+      if (i.setup) { // mesa gamer: montada por peças a cada quadro (o RGB e o jogo se mexem)
+        this.objetos.push({ i, sp: { ox: 0, oy: -40, w: 80, h: 80 }, x: i.x * T, y: i.y * T - 40, zona: 'jogos', prof: (i.y + 1) * T });
+        continue;
+      }
       const sp = Pixel.itens[m.giros ? `${i.t}_${i.g}` : i.t];
       const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, i.x, i.y) };
       if (m.onde === 'tapete') { g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, o.x, o.y, sp.w, sp.h); continue; }
@@ -531,6 +645,7 @@ class Mundo {
     for (const o of lista) {
       if (o.p) { this.desenharPessoa(g, o.p, agora); continue; }
       if (o.breu) { this.desenharBreu(g, o.breu, o.forca); continue; }
+      if (o.i?.setup) { Pixel.mesa(g, o.i.setup, o.i.costas, o.x, o.y + 40, agora, o.i.n); continue; }
       const { sp } = o;
       g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, Math.round(o.x), Math.round(o.y), sp.w, sp.h);
       if (sp.tela) this.desenharTela(g, o, agora);
@@ -768,6 +883,7 @@ class Mundo {
     if (uso) {
       const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
+      if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
     }
   }

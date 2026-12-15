@@ -96,6 +96,11 @@ a.enviar({ type: 'quarto-decorar', decor: { parede: 'x', piso: 'pis_taco', cor: 
 const q = (await b.espera('quartos', (m) => m.quartos[0].decor)).quartos[0].decor;
 assert.deepEqual([q.parede, q.piso, q.itens.length], ['par_lisa', 'pis_taco', 1]);
 
+// Mesa da lan house: guarda o setup e troca o que for inválido pelo padrão
+a.enviar({ type: 'mesa-montar', mesa: { tampo: 3, rgb: 10, corPC: 11, monitor: 99, jogo: '__proto__' } });
+const mesa = (await b.espera('quartos', (m) => m.quartos[0].mesa)).quartos[0].mesa;
+assert.deepEqual(mesa, { ...Casa.mesaPadrao(0), tampo: 3, rgb: 10, corPC: 11 });
+
 // App antigo (1.4) continua funcionando nas salas de voz
 const sala = init.canais.find((c) => c.tipo === 'voz');
 b.enviar({ type: 'voz-entrar', canal: sala.id });

@@ -130,13 +130,13 @@ function irAteQuarto(n) {
 function acoesDeCasa(c, m) {
   if (!emCasa()) return [];
   const q = c.quartos.find((x) => x.dono === m.id);
-  if (m.id === c.eu) return q ? [sepMenu(), itemMenu('Ir até a minha mesa de jogo', () => irAteMesa(q.n)), itemMenu('Ir até o meu quarto', () => irAteQuarto(q.n))] : [];
+  if (m.id === c.eu) return q ? [sepMenu(), itemMenu('Ir até a minha mesa gamer', () => irAteMesa(q.n)), itemMenu('Personalizar minha mesa gamer', () => abrirMesa()), itemMenu('Ir até o meu quarto', () => irAteQuarto(q.n))] : [];
   const meu = meuQuarto(c);
   return [
     sepMenu(),
     m.casa ? itemMenu('Ir até essa pessoa', () => irAtePessoa(m.id)) : null,
     q ? itemMenu('Ir até o quarto dela', () => irAteQuarto(q.n)) : null,
-    q ? itemMenu('Ir até a mesa de jogo dela', () => irAteMesa(q.n)) : null,
+    q ? itemMenu('Ir até a mesa gamer dela', () => irAteMesa(q.n)) : null,
     meu?.trancado && m.casa && mundo.zonaDe(m.id) !== 'q' + meu.n ? itemMenu('Deixar entrar no meu quarto', () => abrirPorta(c, m.id)) : null,
     meu && mundo.zonaDe(m.id) === 'q' + meu.n ? itemMenu('Pôr para fora do meu quarto', () => c.enviar({ type: 'quarto-por-fora', membro: m.id }), 'perigo') : null,
   ].filter(Boolean);
@@ -239,9 +239,10 @@ $('btnQuarto').onclick = (e) => {
   const q = meuQuarto(c);
   if (!q || !emCasa()) return;
   const r = $('btnQuarto').getBoundingClientRect();
-  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 130 }, [
+  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 162 }, [
     itemMenu('Ir para o meu quarto', () => irAteQuarto(q.n)),
-    itemMenu('Decorar', () => abrirDecoracao()),
+    itemMenu('Decorar o quarto', () => abrirDecoracao()),
+    itemMenu('Personalizar minha mesa gamer', () => abrirMesa()),
     itemMenu(q.trancado ? 'Destrancar a porta' : 'Trancar a porta', () => {
       c.enviar({ type: 'quarto-trancar', trancado: !q.trancado });
       toast(q.trancado ? 'Porta destrancada.' : 'Porta trancada. Quem quiser entrar precisa bater.');
@@ -259,6 +260,7 @@ function aoTecla(e) {
   if (e.code === 'Enter' && conexaoAtiva() && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); return abrirLateral('chat', true); }
   if (!emCasa()) return;
   if (e.code === 'KeyM') return $('btnMudo').click();
+  if (e.code === 'KeyC' && mundo.uso?.minha && !decoracao) { e.preventDefault(); return abrirMesa(); }
   // preventDefault: sem ele a letra "e" cai no campo de texto que a ação acabou de focar.
   if (e.code === 'KeyE') { e.preventDefault(); return usar(); }
   if (/^(Digit|Numpad)[1-8]$/.test(e.code)) reagir(Number(e.code.slice(-1)) - 1);
@@ -441,6 +443,7 @@ let tvQuadro = null;
 let tvPronta = false;
 let tvEnviado = null;
 let tvArrastando = false;
+let tvMini = prefs.get('tvMini', true); // tocando, o painel vira uma barrinha no canto
 
 const tvDaqui = () => (emCasa() ? chamada.conexao.tvs.get(zonaAtual) : null) || null;
 const tvPos = (t) => (t.tocando ? t.pos + (performance.now() - t.em) / 1000 : t.pos);
@@ -450,10 +453,22 @@ function abrirTv() {
   if (zonaAtual === 'corredor') return toast('Entre em um cômodo para usar a TV.');
   tvAberta = true;
   tvFechadaEm = null;
+  tvMini = false;
   renderTv();
   if (!tvDaqui()) $('tvLink').focus();
 }
-$('btnTv').onclick = () => ($('tvPainel').hidden ? abrirTv() : $('tvFechar').click());
+// Com vídeo tocando, o botão TV alterna entre a barrinha e o painel inteiro.
+$('btnTv').onclick = () => {
+  if ($('tvPainel').hidden) return abrirTv();
+  if (tvDaqui()) return minimizarTv(!tvMini);
+  $('tvFechar').click();
+};
+function minimizarTv(sim) {
+  tvMini = sim;
+  prefs.set('tvMini', sim);
+  renderTv();
+}
+$('tvMinimizar').onclick = () => minimizarTv(!tvMini);
 $('tvFechar').onclick = () => {
   const t = tvDaqui();
   tvAberta = false;
@@ -466,7 +481,7 @@ function renderTv() {
   const t = tvDaqui();
   const video = t?.fila[0];
   atualizarTelas();
-  if (!emCasa() || zonaAtual === 'corredor') tvAberta = false;
+  if (!emCasa() || zonaAtual === 'corredor') { tvAberta = false; tvMini = prefs.get('tvMini', true); }
   const visivel = emCasa() && zonaAtual !== 'corredor' && (tvAberta || (!!video && tvFechadaEm !== `${zonaAtual}/${video.k}`));
   $('tvPainel').hidden = !visivel;
   marcar($('btnTv'), 'ligado', video);
@@ -481,11 +496,20 @@ function renderTv() {
     $('tvVideo').replaceChildren(tvQuadro);
   }
   $('tvVideo').hidden = $('tvControles').hidden = !video;
+  // O iframe não sai do lugar (senão o vídeo recomeça): só o CSS muda.
+  const mini = tvMini && !!video;
+  marcar($('tvPainel'), 'mini', mini);
+  $('tvMinimizar').hidden = !video;
+  $('tvMinimizar').textContent = mini ? '▴' : '–';
+  $('tvMinimizar').title = mini ? 'Abrir a TV e a fila' : 'Minimizar';
   if (!visivel) return;
 
   $('tvTitulo').textContent = video ? video.titulo : `TV: ${nomeComodo(zonaAtual)}`;
   if (video) {
-    $('tvTocar').textContent = t.tocando ? 'Pausar' : 'Continuar';
+    $('tvTocar').title = t.tocando ? 'Pausar' : 'Continuar';
+    $('tvTocar').innerHTML = `<svg viewBox="0 0 24 24"><path d="${t.tocando ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M7 4v16l13-8z'}" /></svg><span>${$('tvTocar').title}</span>`;
+    const quem = video.quem === chamada.conexao.eu ? 'você' : chamada.conexao.membros.get(video.quem)?.nome || 'alguém que se mudou';
+    $('tvSub').textContent = `Posto por ${quem}` + (t.fila.length > 1 ? ` · mais ${t.fila.length - 1} na fila` : '');
     $('tvPular').disabled = t.fila.length < 2;
     $('tvVolume').value = prefs.get('tvVolume', 35);
   }
@@ -924,6 +948,107 @@ window.addEventListener('keydown', (e) => {
   e.preventDefault();
   girarPrevia(e.key === 'ArrowLeft' ? 1 : -1);
 });
+
+// ── Mesa gamer ───────────────────────────────────────────────────────────────
+let setup = null; // { n, mesa, aba, costas }
+const NOMES_MESA = {
+  tampo: ['Simples', 'Com gavetas', 'Gamer', 'Vidro'],
+  gabinete: ['Torre', 'Lateral de vidro', 'Cubo compacto', 'Aquário com watercooler'],
+  enfeite: ['Nada', 'Boneco de herói', 'Plantinha', 'Troféu', 'Pato de borracha', 'Gato preto'],
+  monitor: ['Um monitor', 'Dois monitores', 'Ultrawide', 'Tubo'],
+  jogo: ['Tiro', 'Corrida', 'Futebol', 'Blocos', 'Nave', 'Planilha'],
+  cadeira: ['Gamer', 'Escritório', 'Trono', 'Poltrona', 'Madeira'],
+};
+
+function abrirMesa() {
+  const q = meuQuarto(conexaoAtiva());
+  if (!q) return;
+  setup = { n: q.n, mesa: Casa.limparMesa(q.n, q.mesa), aba: 'pc', costas: false };
+  $('modalMesa').hidden = false;
+  renderMesa();
+  $('msOpcoes').scrollTop = 0;
+  const animar = () => {
+    if ($('modalMesa').hidden) return;
+    desenharSetup();
+    requestAnimationFrame(animar);
+  };
+  animar();
+}
+
+// A prévia mostra o conjunto como fica na lan house, com o seu boneco jogando.
+function desenharSetup() {
+  const { mesa, costas, n } = setup;
+  const g = $('msPrevia').getContext('2d');
+  const agora = performance.now();
+  g.clearRect(0, 0, 80, 112);
+  const y = costas ? 74 : 44;
+  const cy = y + (costas ? -32 : 32);
+  const t = Casa.MESA.cadeira[mesa.cadeira];
+  const cadeira = () => {
+    const s = Pixel.itens[`${t}_${costas ? 0 : 2}`];
+    g.drawImage(Pixel.folha(Casa.MOVEIS[t].tinta ? mesa.corCadeira : 0), s.x, s.y, s.w, s.h, 8 + s.ox, cy + s.oy, s.w, s.h);
+  };
+  const boneco = () => {
+    const [cw, ch, pe] = Pixel.gente.cel;
+    const c = conexaoAtiva();
+    const eu = c?.membros.get(c.eu);
+    if (eu) g.drawImage(Pixel.pessoa(avatarDe(eu)), ((costas ? 0 : 2) * 5 + 3) * cw, 0, cw, ch - pe + 4, 24 - cw / 2, cy + 16 - ch + pe, cw, ch - pe + 4);
+  };
+  if (costas) { cadeira(); boneco(); }
+  Pixel.mesa(g, mesa, costas, 8, y, agora, n);
+  if (!costas) { boneco(); cadeira(); }
+}
+
+function renderMesa() {
+  const { mesa, aba } = setup;
+  const por = (k, v) => { mesa[k] = v; renderMesa(); };
+  const tipo = (k, titulo, figura) => h('div', { class: 'av-grupo' }, h('span', { class: 'rotulo' }, titulo),
+    h('div', { class: 'ms-tipos' }, NOMES_MESA[k].map((nome, i) => h('button', { class: 'dec-item' + (mesa[k] === i ? ' sel' : ''), title: nome, onclick: () => por(k, i) }, figura(i), h('span', {}, nome)))));
+  const cor = (k, titulo) => {
+    const el = h('div', { class: 'cores' });
+    const lista = Casa.MESA[k].map((c) => (c === 'arco' ? 'linear-gradient(135deg, #d9534a, #e8bd45, #5da862, #4a7fd0, #8a62c4)' : c));
+    cores(el, lista, mesa[k], (i) => por(k, i));
+    if (k === 'rgb') el.lastElementChild.title = 'Arco-íris: vai mudando de cor';
+    return h('div', { class: 'av-grupo' }, h('span', { class: 'rotulo' }, titulo), el);
+  };
+  const miniJogo = (i) => {
+    const k = Pixel.tela(40, 20);
+    Pixel.jogo(k.getContext('2d'), i, 0, 0, 40, 20, 5200);
+    return k;
+  };
+  const paineis = {
+    pc: () => [
+      tipo('gabinete', 'Gabinete', (i) => Pixel.peca(`lan_gab${i}_f`, mesa.corPC)), cor('corPC', 'Cor do gabinete'), cor('rgb', 'Luz RGB'),
+      tipo('enfeite', 'Em cima do gabinete', (i) => (i ? Pixel.peca(`lan_enf${i}_f`, 0) : Pixel.tela(16, 16))),
+    ],
+    monitor: () => [
+      tipo('monitor', 'Monitor', (i) => Pixel.peca(`lan_mon${i}_f`, mesa.corMonitor)), cor('corMonitor', 'Cor do monitor'),
+      tipo('jogo', 'O que está jogando', miniJogo), cor('corPad', 'Cor do mousepad'),
+    ],
+    mesa: () => [
+      tipo('tampo', 'Mesa', (i) => Pixel.peca(`lan_tampo${i}_f`, mesa.corMesa)), cor('corMesa', 'Cor da mesa'),
+      tipo('cadeira', 'Cadeira', (i) => { const t = Casa.MESA.cadeira[i]; return Pixel.amostra(t, 0, Casa.MOVEIS[t].tinta ? mesa.corCadeira : 0); }),
+      Casa.MOVEIS[Casa.MESA.cadeira[mesa.cadeira]].tinta ? cor('corCadeira', 'Cor da cadeira') : h('p', { class: 'av-nota' }, 'A cadeira de madeira não muda de cor.'),
+    ],
+  };
+  for (const b of document.querySelectorAll('[data-setup]')) marcar(b, 'ativa', b.dataset.setup === aba);
+  $('msLado').textContent = setup.costas ? 'Visto por trás' : 'Visto pela frente';
+  const rolagem = $('msOpcoes').scrollTop;
+  $('msOpcoes').replaceChildren(...paineis[aba]());
+  $('msOpcoes').scrollTop = rolagem;
+}
+for (const b of document.querySelectorAll('[data-setup]')) b.onclick = () => { setup.aba = b.dataset.setup; renderMesa(); $('msOpcoes').scrollTop = 0; };
+$('msVirar').onclick = () => { setup.costas = !setup.costas; renderMesa(); };
+$('msSorte').onclick = () => {
+  for (const [k, lista] of Object.entries(Casa.MESA)) setup.mesa[k] = Math.floor(Math.random() * lista.length);
+  renderMesa();
+};
+$('msCancelar').onclick = () => { $('modalMesa').hidden = true; };
+$('msSalvar').onclick = () => {
+  conexaoAtiva()?.enviar({ type: 'mesa-montar', mesa: setup.mesa });
+  $('modalMesa').hidden = true;
+  toast('Setup salvo. Sua mesa fica na sala de jogos.');
+};
 
 // O boneco da portaria acena de vez em quando.
 function animarPrevias() {

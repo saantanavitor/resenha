@@ -92,7 +92,8 @@ globalThis.Casa = (() => {
     armario_par: { w: 2, h: 0, onde: 'parede' },
     telao: { w: 7, h: 0, onde: 'parede', uso: 'tv' },
     geladeira: { w: 1, h: 1 }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
-    mesa_lan: { w: 2, h: 1, tinta: 1, uso: 'tela' }, mesa_lan_costas: { w: 2, h: 1, tinta: 1, uso: 'tela' }, // mesas da lan house
+    mesa_lan: { w: 2, h: 1, uso: 'tela' }, // desenhada por peças: ver MESA
+    escritorio: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 }, trono: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 },
     mesa_jantar: { w: 3, h: 2, tinta: 1 }, vaso: { w: 1, h: 1, senta: 1 }, pia_banheiro: { w: 1, h: 1 }, banheira: { w: 2, h: 1 },
     sinuca: { w: 4, h: 2 }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
     churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
@@ -118,6 +119,36 @@ globalThis.Casa = (() => {
     roupa: ['camiseta', 'regata', 'moletom', 'jaqueta', 'xadrez', 'listrada', 'time', 'havaiana', 'terno', 'vestido', 'jardineira'],
     baixo: ['calca', 'bermuda', 'saia', 'esportiva'],
   };
+
+  // Setup de cada morador na lan house. As peças estão em arte/lan.py, na mesma ordem.
+  const TINTAS = [...CORES, '#37323f', '#efe9df', '#b9763f', '#7d4a2c'];
+  const MESA = {
+    tampo: ['simples', 'gavetas', 'gamer', 'vidro'],
+    corMesa: TINTAS,
+    gabinete: ['torre', 'vidro', 'cubo', 'aquario'],
+    corPC: TINTAS,
+    rgb: [...CORES, 'arco'], // arco = arco-íris, vai mudando de cor
+    enfeite: ['nenhum', 'heroi', 'planta', 'trofeu', 'pato', 'gato'],
+    monitor: ['unico', 'duplo', 'ultrawide', 'tubo'],
+    corMonitor: TINTAS,
+    jogo: ['tiro', 'corrida', 'futebol', 'blocos', 'nave', 'planilha'],
+    corPad: TINTAS,
+    cadeira: ['cadeira_gamer', 'escritorio', 'trono', 'poltrona', 'cadeira'],
+    corCadeira: TINTAS,
+  };
+
+  // Setup de quem ainda não escolheu.
+  function mesaPadrao(n) {
+    const cor = (n * 3 + 1) % CORES.length;
+    return { tampo: 2, corMesa: 10, gabinete: n % 4, corPC: 10, rgb: cor, enfeite: 0, monitor: 0, corMonitor: 10, jogo: n % 5, corPad: cor, cadeira: 0, corCadeira: cor };
+  }
+
+  function limparMesa(n, m) {
+    const r = {};
+    const padrao = mesaPadrao(n);
+    for (const k of Object.keys(MESA)) r[k] = indice(m?.[k], MESA[k], padrao[k]);
+    return r;
+  }
 
   // ── Planta ─────────────────────────────────────────────────────────────────
   // Linhas: 0-1 parede | 2-8 cômodos de cima | 9-10 parede | 11-13 corredor | 14-15 parede |
@@ -220,10 +251,10 @@ globalThis.Casa = (() => {
     for (let n = 0; n < pares * 2; n++) {
       const m = mesaDoQuarto(n);
       const q = porN.get(n);
-      const cor = (n * 3 + 1) % CORES.length;
+      const setup = limparMesa(n, q?.mesa);
       mesas.push({ ...m, dono: q?.dono || null, nome: q?.nome || null });
-      por(n % 2 ? 'mesa_lan' : 'mesa_lan_costas', m.x, m.y, 0, cor);
-      por('cadeira_gamer', m.x, m.cadeira, n % 2 ? 2 : 0, cor);
+      itens.push({ t: 'mesa_lan', x: m.x, y: m.y, g: 0, c: 0, setup, n, costas: !(n % 2), dono: q?.dono || null });
+      por(MESA.cadeira[setup.cadeira], m.x, m.cadeira, n % 2 ? 2 : 0, setup.corCadeira);
     }
     const meio = Math.floor((LAN_X + fim) / 2);
     por('tv_parede', meio - 1, 2);
@@ -398,7 +429,7 @@ globalThis.Casa = (() => {
 
   return {
     MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
-    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, mesaDoQuarto, acompanhar,
+    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar,
     limparAvatar, avatarPadrao, cabe, limparDecor,
   };
 })();

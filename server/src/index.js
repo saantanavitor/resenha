@@ -154,7 +154,7 @@ export class Grupo extends DurableObject {
       try { this.sql.exec(`ALTER TABLE canais ADD COLUMN ${col}`); } catch {}
     }
     // Grupos de antes da casa: cada membro ganha quarto, avatar e decoração.
-    for (const col of ['quarto INTEGER', 'avatar TEXT', 'decor TEXT', 'trancado INTEGER DEFAULT 0']) {
+    for (const col of ['quarto INTEGER', 'avatar TEXT', 'decor TEXT', 'trancado INTEGER DEFAULT 0', 'mesa TEXT']) {
       try { this.sql.exec(`ALTER TABLE membros ADD COLUMN ${col}`); } catch {}
     }
     for (const { id } of this.sql.exec('SELECT id FROM membros WHERE quarto IS NULL ORDER BY criado, rowid').toArray()) {
@@ -232,8 +232,8 @@ export class Grupo extends DurableObject {
   }
 
   quartos() {
-    return this.sql.exec('SELECT id, nome, quarto, trancado, decor FROM membros ORDER BY quarto').toArray()
-      .map((m) => ({ n: m.quarto, dono: m.id, nome: m.nome, trancado: !!m.trancado, decor: m.decor ? JSON.parse(m.decor) : null }));
+    return this.sql.exec('SELECT id, nome, quarto, trancado, decor, mesa FROM membros ORDER BY quarto').toArray()
+      .map((m) => ({ n: m.quarto, dono: m.id, nome: m.nome, trancado: !!m.trancado, decor: m.decor ? JSON.parse(m.decor) : null, mesa: m.mesa ? JSON.parse(m.mesa) : null }));
   }
 
   // Planta montada fica em memória: andar pela casa não lê o banco.
@@ -526,6 +526,11 @@ export class Grupo extends DurableObject {
         this.enviarQuartos();
         return;
       }
+
+      case 'mesa-montar': // setup da mesa na lan house
+        this.sql.exec('UPDATE membros SET mesa = ? WHERE id = ?', JSON.stringify(Casa.limparMesa(this.quartoDe(eu), msg.mesa)), eu);
+        this.enviarQuartos();
+        return;
 
       case 'quarto-bater': {
         const c = this.planta().porId.get('q' + msg.quarto);

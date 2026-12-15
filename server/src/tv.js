@@ -9,7 +9,7 @@ export const PAGINA_TV = `<!doctype html>
   const app = window.parent;
   if (app === window) return;
   const avisar = (ev, dados = {}) => app.postMessage({ tv: ev, ...dados }, '*');
-  let player = null, pronto = false, quero = null, atual = null;
+  let player = null, pronto = false, quero = null, atual = null, trocando = false;
 
   function aplicar() {
     if (!pronto || !quero) return;
@@ -17,6 +17,7 @@ export const PAGINA_TV = `<!doctype html>
     quero.mudo ? player.mute() : player.unMute();
     if (atual !== quero.k) {
       atual = quero.k;
+      trocando = true;
       player[quero.tocando ? 'loadVideoById' : 'cueVideoById'](quero.id, quero.pos);
       return;
     }
@@ -37,6 +38,9 @@ export const PAGINA_TV = `<!doctype html>
         onReady: () => { pronto = true; atual = quero.k; quero.mudouTempo = true; aplicar(); },
         onError: (x) => avisar('erro', { k: atual, codigo: x.data }),
         onStateChange: (x) => {
+          // Ao trocar de vídeo, o YouTube ainda avisa a pausa do anterior: não é ninguém pausando.
+          if (x.data === 1 || x.data === 5) trocando = false;
+          if (trocando) return;
           if (x.data === 0) avisar('fim', { k: atual });
           // Clicou no vídeo: pausa/continua para todo mundo do cômodo.
           if (x.data === 2 && quero.tocando && atual === quero.k) { quero.tocando = false; avisar('pausou', { k: atual, t: player.getCurrentTime() }); }

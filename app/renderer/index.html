@@ -39,13 +39,13 @@
 
     <!-- TV do cômodo (YouTube) -->
     <section class="tv-painel painel-jogo" id="tvPainel" hidden>
-      <header><b id="tvTitulo">TV</b><span class="espaco"></span><button class="x" id="tvFechar" title="Fechar">×</button></header>
+      <header><div class="tv-nome"><b id="tvTitulo">TV</b><small id="tvSub"></small></div><button class="x" id="tvMinimizar" title="Minimizar" hidden>–</button><button class="x" id="tvFechar" title="Fechar">×</button></header>
       <div class="tv-video" id="tvVideo" hidden></div>
       <div id="tvControles" hidden>
         <input type="range" id="tvTempo" min="0" max="1" step="1" value="0" aria-label="Posição do vídeo">
         <div class="linha tv-botoes">
           <button class="btn small" id="tvTocar">Pausar</button>
-          <button class="btn small secundario" id="tvPular">Pular</button>
+          <button class="btn small secundario" id="tvPular" title="Pular"><svg viewBox="0 0 24 24"><path d="M5 4v16l11-8z M17 4h3v16h-3z" /></svg><span>Pular</span></button>
           <button class="btn small secundario" id="tvDesligar">Desligar</button>
           <span class="espaco"></span>
           <label class="volume" title="Volume só para você">🔊 <input type="range" id="tvVolume" min="0" max="100" step="1" aria-label="Volume da TV"></label>
@@ -148,10 +148,27 @@
         <button class="btn small secundario" id="avSorte">Sortear</button></div>
       <div class="av-lado">
         <div class="abas"><button class="aba" data-visual="rosto">Rosto e cabelo</button><button class="aba" data-visual="roupas">Roupas</button></div>
-        <div id="avOpcoes"></div>
+        <div class="av-opcoes" id="avOpcoes"></div>
       </div>
     </div>
     <div class="modal-acoes"><button class="btn secundario" id="avCancelar">Cancelar</button><button class="btn" id="avSalvar">Salvar</button></div>
+  </div>
+</div>
+
+<!-- Modal: mesa gamer -->
+<div class="modal" id="modalMesa" hidden>
+  <div class="modal-caixa larga av-caixa">
+    <h2>Minha mesa gamer</h2>
+    <div class="av-editor ms-editor">
+      <div class="av-previa"><canvas id="msPrevia" width="80" height="112"></canvas>
+        <div class="av-giro"><button id="msVirar" title="Ver do outro lado" aria-label="Ver do outro lado">⇄</button><span id="msLado"></span></div>
+        <button class="btn small secundario" id="msSorte">Sortear</button></div>
+      <div class="av-lado">
+        <div class="abas"><button class="aba" data-setup="pc">PC e RGB</button><button class="aba" data-setup="monitor">Monitor</button><button class="aba" data-setup="mesa">Mesa e cadeira</button></div>
+        <div class="av-opcoes" id="msOpcoes"></div>
+      </div>
+    </div>
+    <div class="modal-acoes"><button class="btn secundario" id="msCancelar">Cancelar</button><button class="btn" id="msSalvar">Salvar</button></div>
   </div>
 </div>
 
