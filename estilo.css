@@ -1,0 +1,77 @@
+/* As cores são as do app: ameixa, creme e mostarda, mais a grama e a madeira da casa. */
+:root { color-scheme: dark; --ameixa: #2b1d2f; --ameixa-2: #3d2b45; --creme: #fff3dc; --creme-2: #e6d3b8; --mostarda: #f2bb3f; --grama: #7dbb5b; }
+* { box-sizing: border-box; min-width: 0; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--ameixa); color: var(--creme); font: 17px/1.55 "Segoe UI", system-ui, sans-serif; overflow-x: clip; }
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--mostarda); outline-offset: 3px; }
+h1, h2, h3, .marca, .baixar { font-family: "Jersey 15", "Segoe UI", sans-serif; text-wrap: balance; }
+h1, h2 { font-weight: 400; line-height: .95; margin: 0; }
+h1 { font-size: clamp(44px, 5.8vw, 76px); }
+h2 { font-size: clamp(40px, 4.6vw, 60px); }
+h3 { font-size: 32px; font-weight: 400; line-height: 1.1; margin: 0; }
+p { margin: 0; max-width: 62ch; }
+.faixa { max-width: 1272px; margin: auto; padding-inline: max(16px, 4vw); }
+
+.topo, .grama { background: var(--grama); color: var(--ameixa); }
+.topo :focus-visible, .grama :focus-visible { outline-color: var(--ameixa); }
+nav { display: flex; align-items: center; gap: 4px 26px; padding-block: 14px; font-weight: 600; }
+nav a { text-decoration: none; padding-block: 10px; }
+nav a:hover { text-decoration: underline; }
+nav .marca { display: flex; align-items: center; gap: 10px; font-size: 34px; font-weight: 400; line-height: 1; margin-right: auto; }
+.abre { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px 60px; align-items: center; padding-block: clamp(16px, 3vw, 36px) clamp(26px, 3.4vw, 44px); }
+.abre p { font-size: 19px; line-height: 1.45; margin-bottom: 20px; }
+small { display: block; font-size: 15px; margin-top: 14px; }
+.celular { display: none; }
+.baixar { display: inline-block; background: var(--ameixa); color: var(--creme); font-size: 34px; line-height: 1; padding: 15px 28px 17px; text-decoration: none; box-shadow: 0 6px 0 #150c18; }
+.baixar:hover { background: var(--ameixa-2); }
+.baixar:active { transform: translateY(4px); box-shadow: 0 2px 0 #150c18; }
+.planta { overflow-x: auto; scrollbar-width: none; }
+.planta img { width: 100%; min-width: 1060px; max-width: none; }
+
+section { padding-block: clamp(48px, 7vw, 96px); }
+.intro { font-size: 20px; margin-top: 18px; color: var(--creme-2); }
+.comodos { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 48px 28px; margin-top: 44px; }
+figure { margin: 0; grid-column: span 5; }
+figure:nth-child(4n + 1), figure:nth-child(4n) { grid-column: span 7; }
+figure:nth-child(4) { grid-column: span 5; }
+figure:nth-child(3) { grid-column: span 7; }
+figure img { width: 100%; height: clamp(220px, 27vw, 350px); object-fit: cover; }
+figcaption { margin-top: 16px; }
+figcaption p, li p, details p { color: var(--creme-2); margin-top: 6px; }
+
+.mesa { background: #1f6b4a; }
+.madeira { background: #8a4f27; }
+.duas { display: grid; grid-template-columns: 1fr 1.5fr; gap: 32px 60px; align-items: center; }
+.troca { grid-template-columns: 1.5fr 1fr; }
+.troca > div { order: 2; }
+.duas p { font-size: 19px; margin-top: 18px; }
+.duas img { width: 100%; box-shadow: 0 10px 0 rgba(0, 0, 0, .28); }
+
+ol { list-style: none; padding: 0; margin: 40px 0 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 40px; }
+li h3 { color: var(--mostarda); }
+.duvidas { margin-top: 60px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 40px; align-items: start; }
+details { border-top: 2px solid #5b4365; }
+summary { cursor: pointer; font-weight: 600; font-size: 18px; padding-block: 16px; }
+summary:hover { color: var(--mostarda); }
+details p { margin: 0 0 20px; }
+
+.grama { padding-block: clamp(44px, 6vw, 80px); text-align: center; }
+.grama .baixar { margin-top: 28px; }
+.grama p { margin: 34px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 28px; }
+.grama p a { padding-block: 10px; }
+
+@media (max-width: 760px) {
+  .abre, .duas, .troca, ol, .duvidas { grid-template-columns: minmax(0, 1fr); }
+  .troca > div { order: 0; }
+  .comodos { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .comodos figure:nth-child(n) { grid-column: 1 / -1; }
+  nav { gap: 4px 18px; font-size: 16px; }
+}
+@media (max-width: 600px) {
+  nav a[href="#casa"], nav a[href="#entrar"] { display: none; }
+  .baixar { display: block; text-align: center; }
+  .celular { display: block; }
+}
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
