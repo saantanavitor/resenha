@@ -680,11 +680,40 @@ function criarAzulejo(id) {
   a.el = h('div', { class: 'tela' }, v, h('div', { class: 'foco-barra' },
     h('span', { class: 'ao-vivo' }, 'AO VIVO'), a.nome, h('span', { class: 'espaco' }), a.stats,
     minha ? null : h('label', { class: 'volume' }, '🔊 ', volume),
-    h('button', { class: 'x', title: minha ? 'Parar de ver a minha tela (a transmissão continua)' : 'Parar de assistir', onclick: () => fecharTela(id) }, '×')));
-  v.onclick = () => { focado = focado === id || azulejos.size < 2 ? null : id; render(); };
-  v.ondblclick = () => (document.fullscreenElement ? document.exitFullscreen() : a.el.requestFullscreen());
+    h('button', { class: 'btn small secundario', title: 'Só esta em tela cheia (ou dois cliques na imagem)', onclick: (e) => { e.currentTarget.blur(); alternarTelaCheia(a.el); } }, icone('M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5'), h('span', { class: 'rot-cheia' }, 'Tela cheia')),
+    h('button', { class: 'btn small perigo', title: minha ? 'Parar de ver a minha tela (a transmissão continua)' : 'Fechar só esta', onclick: () => fecharTela(id) }, icone('M6 6l12 12 M18 6L6 18'), h('span', {}, 'Fechar'))));
+  v.onclick = () => {
+    if (document.fullscreenElement) return;
+    focado = focado === id || azulejos.size < 2 ? null : id;
+    render();
+  };
+  v.ondblclick = () => alternarTelaCheia(a.el);
+  // Em tela cheia, a barra e o mouse somem quando o mouse para.
+  let parado;
+  a.el.onmousemove = () => {
+    a.el.classList.remove('parado');
+    clearTimeout(parado);
+    parado = setTimeout(() => a.el.classList.add('parado'), 2500);
+  };
   return a;
 }
+
+function icone(d) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d);
+  svg.append(p);
+  return svg;
+}
+
+function alternarTelaCheia(el) {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else el.requestFullscreen().catch(() => toast('Não foi possível abrir em tela cheia.'));
+}
+document.addEventListener('fullscreenchange', () => {
+  for (const { el } of azulejos.values()) el.querySelector('.rot-cheia').textContent = document.fullscreenElement === el ? 'Sair da tela cheia' : 'Tela cheia';
+});
 
 function fecharTela(id) {
   if (id === 'eu') verMinha = false;
@@ -699,7 +728,14 @@ function renderPalco() {
   if (!minha) verMinha = false;
   if (minhaPrevia.srcObject !== minha) { minhaPrevia.srcObject = minha; if (minha) minhaPrevia.play().catch(() => {}); }
   const ids = [...(rtc ? rtc.assistindo.keys() : []), ...(verMinha ? ['eu'] : [])];
-  for (const [id, a] of azulejos) if (!ids.includes(id)) { a.v.srcObject = null; a.el.remove(); azulejos.delete(id); }
+  for (const [id, a] of azulejos) {
+    if (ids.includes(id)) continue;
+    // Sai da tela cheia antes de sumir; senão a página continua presa nela e ignora o mouse.
+    if (document.fullscreenElement === a.el) document.exitFullscreen().catch(() => {});
+    a.v.srcObject = null;
+    a.el.remove();
+    azulejos.delete(id);
+  }
   if (!azulejos.has(focado) && !ids.includes(focado)) focado = null;
   const saida = prefs.get('saida', '');
   for (const id of ids) {
@@ -720,18 +756,11 @@ function renderPalco() {
   }
   $('palcoFoco').hidden = !ids.length;
   $('palcoFoco').classList.toggle('varias', ids.length > 1);
-  $('btnPararAssistir').textContent = ids.length > 1 ? 'Fechar todas' : 'Fechar';
   // A transmissão também aparece na TV do cômodo, dentro do mapa.
   const naTv = focado && focado !== 'eu' ? focado : ids.find((id) => id !== 'eu' && azulejos.get(id).v.srcObject);
   const el = naTv ? azulejos.get(naTv).v : minha ? minhaPrevia : null;
   if (mundo) mundo.video = el ? { zona: mundo.zonaDe(c.eu), el } : null;
 }
-
-$('btnPararAssistir').onclick = () => { for (const id of [...azulejos.keys()]) fecharTela(id); };
-$('btnTelaCheia').onclick = () => {
-  if (document.fullscreenElement) document.exitFullscreen();
-  else $('palcoFoco').requestFullscreen();
-};
 
 setInterval(async () => {
   const rtc = chamada?.rtc;
