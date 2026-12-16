@@ -10,3 +10,7 @@ class_name = "Grupo"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Grupo"]
+
+# Quem pode criar casas novas: "nao" = ninguém (só entra quem tem convite); "sim" = qualquer pessoa com o app.
+[vars]
+CRIAR_CASAS = "nao"

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "wrangler dev --port 8787",
+    "dev": "wrangler dev --port 8787 --var CRIAR_CASAS:sim",
     "deploy": "wrangler deploy",
     "test": "node teste.mjs"
   },

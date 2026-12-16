@@ -97,6 +97,8 @@ export default {
     }
 
     if (url.pathname === '/api/grupos' && request.method === 'POST') {
+      // Toda casa gasta a cota da conta que hospeda o servidor: criar só com CRIAR_CASAS = "sim".
+      if (env.CRIAR_CASAS !== 'sim') return json({ erro: 'Este servidor não aceita casas novas. Para entrar, peça um código de convite.' }, 403);
       const body = await request.json().catch(() => ({}));
       const nomeGrupo = limpar(body.nomeGrupo, 40);
       const nome = limpar(body.nome, 24);
