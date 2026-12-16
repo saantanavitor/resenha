@@ -1015,7 +1015,7 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
+      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });

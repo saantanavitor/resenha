@@ -182,6 +182,10 @@ function bolinha(i) {
 
 const estadoSinuca = () => conexaoAtiva()?.sinuca;
 const meuLugar = () => estadoSinuca()?.jogadores.indexOf(conexaoAtiva().eu) ?? -1;
+// Alguém que está mesmo na sala de jogos ocupa a mesa?
+// (se o servidor reiniciou no meio da partida, pode ter sobrado o lugar de quem já saiu)
+const jogandoMesmo = (id) => !!id && mundo.zonaDe(id) === 'jogos';
+const sinucaOcupada = () => !!estadoSinuca()?.jogadores.some((id) => id !== conexaoAtiva().eu && jogandoMesmo(id));
 const possoTacar = () => { const s = estadoSinuca(); return !!s && !tacada && s.venceu === null && meuLugar() === s.vez; };
 
 function abrirSinuca() {
@@ -189,7 +193,10 @@ function abrirSinuca() {
   tacada = null;
   mira = null;
   const s = estadoSinuca();
-  if (s && s.jogadores.includes(null)) conexaoAtiva().enviar({ type: 'sinuca', a: 'sentar' });
+  // Mesa vazia: já entra jogando. Com alguém nela, abre como plateia.
+  const sobrou = meuLugar() >= 0;
+  if (sobrou) conexaoAtiva().enviar({ type: 'sinuca', a: 'levantar' });
+  if (s && (sobrou || !sinucaOcupada())) conexaoAtiva().enviar({ type: 'sinuca', a: 'sentar' });
   renderSinuca();
   let antes = performance.now();
   const quadro = (t) => {
@@ -209,13 +216,17 @@ function fecharSinuca() {
   if (meuLugar() >= 0) conexaoAtiva().enviar({ type: 'sinuca', a: 'levantar' });
 }
 $('snFechar').onclick = fecharSinuca;
+// Voltei de uma queda com o lugar guardado, mas não estou na mesa: libera para os outros.
+setInterval(() => {
+  if ($('modalSinuca').hidden && emCasa() && zonaAtual === 'jogos' && meuLugar() >= 0) conexaoAtiva().enviar({ type: 'sinuca', a: 'levantar' });
+}, 2000);
 $('snNova').onclick = () => conexaoAtiva()?.enviar({ type: 'sinuca', a: 'nova' });
 $('snSentar').onclick = () => conexaoAtiva()?.enviar({ type: 'sinuca', a: 'sentar' });
 
 function aoMudarSinuca(s, t) {
   if ($('modalSinuca').hidden) return;
   mira = null;
-  tacada = t ? { s: Sinuca.comecar(t.antes, t.vx, t.vy), resto: 0, batidas: 0, caidas: 0 } : null;
+  tacada = t ? { s: Sinuca.comecar(t.antes, t.vx, t.vy), resto: 0, batidas: 0 } : null;
   if (tacada) estalo(0.25);
   renderSinuca();
 }
@@ -232,7 +243,6 @@ function animarSinuca(dt) {
   }
   const { s } = tacada;
   if (s.batidas > tacada.batidas) { tacada.batidas = s.batidas; estalo(0.14); }
-  if (s.caidas.length > tacada.caidas) { tacada.caidas = s.caidas.length; tocarNotas([40], 0.6); }
 }
 
 function renderSinuca() {
@@ -254,7 +264,9 @@ function renderSinuca() {
     : s.venceu !== null ? `${s.aviso} ${s.jogadores[s.venceu] === c.eu ? 'Você venceu' : nome(s.jogadores[s.venceu]) + ' venceu'}!`
       : `${s.aviso} ${possoTacar() ? 'Mire com o mouse, segure o botão para dar força e solte.' : vez ? `Vez de ${nome(vez)}.` : ''}`;
   $('snNova').hidden = eu < 0;
-  $('snSentar').hidden = eu >= 0 || !s.jogadores.includes(null);
+  $('snSentar').hidden = eu >= 0 || s.jogadores.every(jogandoMesmo);
+  $('snPlateia').hidden = eu >= 0;
+  $('snFechar').textContent = eu >= 0 ? 'Sair da mesa' : 'Parar de assistir';
 }
 
 function mirar(e) {

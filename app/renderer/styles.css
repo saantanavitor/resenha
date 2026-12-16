@@ -425,3 +425,6 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: var(--bg-0); border-radius: 4px; }
 ::-webkit-scrollbar-track { background: transparent; }
+
+#modalSinuca .espaco { flex: 1; }
+#modalSinuca .dica { margin: 0; }

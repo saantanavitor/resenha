@@ -33,6 +33,7 @@ async function iniciarCasa() {
     aoDecorar,
     aoTecla,
     aoQuadro: posicionarBarra,
+    sinucaOcupada: () => sinucaOcupada(),
     falando: (id) => chamada?.rtc.falando.has(id),
   });
   window.mundo = mundo;
