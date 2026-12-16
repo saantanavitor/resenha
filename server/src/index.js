@@ -827,7 +827,9 @@ export class Grupo extends DurableObject {
   tocarViolao(ws, att, msg) {
     const n = Array.isArray(msg.n) ? msg.n.slice(0, 6).filter((m) => Number.isInteger(m) && m >= 36 && m <= 90) : [];
     if (!att.casa || !n.length) return;
-    const texto = JSON.stringify({ type: 'corda', id: att.membro, n });
+    const v = Number.isFinite(msg.v) ? Math.max(0, Math.min(1, msg.v)) : 1; // volume que quem toca escolheu
+    if (!v) return;
+    const texto = JSON.stringify({ type: 'corda', id: att.membro, n, v });
     for (const alvo of this.ctx.getWebSockets()) {
       const a = alvo !== ws && alvo.deserializeAttachment();
       if (a && a.casa && Casa.ouve(this.planta(), att.casa, a.casa)) alvo.send(texto);

@@ -449,6 +449,7 @@ class Mundo {
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.correndo = true;
       if (digitando() || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (document.fullscreenElement && e.code !== 'KeyM') return; // vendo em tela cheia: o boneco fica parado
       if (e.code in DIR) {
         this.teclas.delete(DIR[e.code]);
         this.teclas.add(DIR[e.code]);

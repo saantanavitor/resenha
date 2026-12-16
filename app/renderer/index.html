@@ -42,6 +42,7 @@
     <section class="tv-painel painel-jogo" id="tvPainel" hidden>
       <header><div class="tv-nome"><b id="tvTitulo">TV</b><small id="tvSub"></small></div><button class="x" id="tvMinimizar" title="Minimizar" hidden>–</button><button class="x" id="tvFechar" title="Fechar">×</button></header>
       <div class="tv-video" id="tvVideo" hidden></div>
+      <div class="tv-capa" id="tvCapa"></div>
       <div id="tvControles" hidden>
         <input type="range" id="tvTempo" min="0" max="1" step="1" value="0" aria-label="Posição do vídeo">
         <div class="linha tv-botoes">
@@ -49,6 +50,7 @@
           <button class="btn small secundario" id="tvPular" title="Pular"><svg viewBox="0 0 24 24"><path d="M5 4v16l11-8z M17 4h3v16h-3z" /></svg><span>Pular</span></button>
           <button class="btn small secundario" id="tvDesligar">Desligar</button>
           <span class="espaco"></span>
+          <button class="btn small secundario" id="tvCheia" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5" /></svg><span>Sair da tela cheia</span></button>
           <label class="volume" title="Volume só para você">🔊 <input type="range" id="tvVolume" min="0" max="100" step="1" aria-label="Volume da TV"></label>
         </div>
       </div>
@@ -199,10 +201,16 @@
 <div class="modal" id="modalViolao" hidden>
   <div class="modal-caixa larga">
     <h2>Violão</h2>
-    <p class="dica">Escolha o acorde (1 a 0) e passe o mouse pelas cordas. Espaço ou ↓ toca todas, ↑ toca ao contrário. Quem está perto ouve.</p>
+    <div class="abas"><button class="aba" data-violao="batida">Batida</button><button class="aba" data-violao="dedilhar">Dedilhar</button></div>
+    <p class="dica vl-dica" id="vlDica"></p>
     <div class="vl-acordes" id="vlAcordes"></div>
     <div class="vl-cordas" id="vlCordas"></div>
-    <div class="modal-acoes"><button class="btn secundario" id="vlFechar">Guardar o violão</button></div>
+    <div class="vl-linha" id="vlPainelDed">
+      <div class="vl-padroes" id="vlPadroes"></div>
+      <label>Ritmo <input type="range" id="vlRitmo" min="50" max="180" step="5"></label>
+      <button class="btn small" id="vlAuto">Tocar sozinho</button>
+    </div>
+    <div class="modal-acoes"><label class="vl-perto" title="Para você o som não muda">Volume para quem está perto <input type="range" id="vlPerto" min="0" max="100" step="5"> <span id="vlPertoTxt"></span></label><span class="espaco"></span><button class="btn secundario" id="vlFechar">Guardar o violão</button></div>
   </div>
 </div>
 
@@ -288,6 +296,8 @@
 
     <label for="cfgSaida">Saída de áudio</label>
     <select id="cfgSaida"></select>
+    <label for="cfgViolao">Volume do violão dos outros: <span id="cfgViolaoTxt"></span></label>
+    <input type="range" id="cfgViolao" class="sensibilidade" min="0" max="100" step="5">
     <label for="cfgServidor">Servidor</label>
     <input id="cfgServidor" class="mono">
     <p class="dica">Só mude se souber o que está fazendo. Vazio = padrão.</p>

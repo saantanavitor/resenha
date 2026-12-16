@@ -689,13 +689,19 @@ function criarAzulejo(id) {
   };
   v.ondblclick = () => alternarTelaCheia(a.el);
   // Em tela cheia, a barra e o mouse somem quando o mouse para.
-  let parado;
-  a.el.onmousemove = () => {
-    a.el.classList.remove('parado');
-    clearTimeout(parado);
-    parado = setTimeout(() => a.el.classList.add('parado'), 2500);
-  };
+  esconderParado(a.el);
   return a;
+}
+
+function esconderParado(el) {
+  let parado;
+  const mexeu = () => {
+    el.classList.remove('parado');
+    clearTimeout(parado);
+    parado = setTimeout(() => el.classList.add('parado'), 2500);
+  };
+  el.addEventListener('mousemove', mexeu);
+  el.addEventListener('fullscreenchange', mexeu);
 }
 
 function icone(d) {

@@ -437,3 +437,29 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 
 #modalSinuca .espaco { flex: 1; }
 #modalSinuca .dica { margin: 0; }
+
+.vl-dica { min-height: 2.8em; margin: 8px 0 0; }
+.vl-acordes { margin-top: 8px; }
+.vl-linha { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+.vl-linha label, .vl-perto { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; white-space: nowrap; }
+.vl-padroes { display: flex; gap: 5px; flex: 1; }
+.vl-padroes .btn.secundario.sel { background: var(--acento); color: #2b1d2f; }
+.vl-linha input, .vl-perto input { width: 120px; }
+.vl-perto span { min-width: 38px; }
+#vlAuto { min-width: 118px; }
+
+/* YouTube em tela cheia */
+#tvCheia svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.5; }
+#tvCheia span, .tv-capa { display: none; }
+.tv-painel.mini #tvVolume { width: 46px; }
+.tv-painel.cheia { display: block; padding: 0; background: #000; overflow: hidden; box-shadow: none; }
+.tv-painel.cheia header, .tv-painel.cheia #tvForm, .tv-painel.cheia .tv-lista { display: none; }
+.tv-painel.cheia .tv-video { position: absolute; inset: 0; width: 100vw; height: 100vh; aspect-ratio: auto; }
+.tv-painel.cheia .tv-capa { display: block; position: absolute; inset: 0; }
+.tv-painel.cheia #tvControles { position: absolute; left: 0; right: 0; bottom: 0; padding: 10px 20px 14px; background: rgba(31, 20, 34, .88); transition: opacity .2s; }
+.tv-painel.cheia #tvCheia { display: inline-flex; align-items: center; gap: 6px; }
+.tv-painel.cheia #tvCheia span { display: inline; }
+.tv-painel.cheia.parado #tvControles { opacity: 0; }
+.tv-painel.cheia.parado .tv-capa { cursor: none; }
+.tv-painel.mini .tv-botoes { gap: 5px; }
+.tv-painel.mini .tv-botoes .btn { padding: 4px 7px; }

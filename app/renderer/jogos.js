@@ -85,6 +85,17 @@ const ACORDES = [ // casa em cada corda, da grave para a aguda; null não toca
 const TECLAS_CORDA = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN'];
 let acorde = 0;
 let abriuViolao = 0;
+let modoViolao = prefs.get('violaoModo', 'batida'); // 'batida' (o mouse passa e toca) | 'dedilhar' (corda por corda)
+
+// Dedilhados prontos: b = corda mais grave do acorde, B = o outro baixo; 3, 4 e 5 = sol, si e mi.
+const DEDILHADOS = [
+  ['Calmo', ['b', 3, 4, 5, 4, 3]],
+  ['Subindo', ['b', 3, 4, 5]],
+  ['Valsa', ['b', [3, 4, 5], [3, 4, 5]]],
+  ['Viola', ['b', 4, 3, 5, 'B', 4, 3, 5]],
+];
+let dedilhado = Math.min(DEDILHADOS.length - 1, prefs.get('violaoDedilhado', 0));
+let autoViolao = null; // { passo, timer } dedilhado tocando sozinho
 
 function tocarCordas(quais) {
   const casas = ACORDES[acorde][1];
@@ -101,13 +112,64 @@ function tocarCordas(quais) {
   tocarNotas(notas);
   const c = conexaoAtiva();
   mundo.nota(c.eu);
-  c.enviar({ type: 'corda', n: notas });
+  c.enviar({ type: 'corda', n: notas, v: Number($('vlPerto').value) / 100 });
 }
+
+function pararDedilhado() {
+  clearTimeout(autoViolao?.timer);
+  autoViolao = null;
+  $('vlAuto').textContent = 'Tocar sozinho';
+}
+
+function alternarDedilhado() {
+  if (autoViolao) return pararDedilhado();
+  autoViolao = { passo: 0 };
+  $('vlAuto').textContent = 'Parar';
+  const toque = () => {
+    if (!autoViolao) return;
+    if ($('modalViolao').hidden || !emCasa()) { pararDedilhado(); return; }
+    const padrao = DEDILHADOS[dedilhado][1];
+    const p = padrao[autoViolao.passo++ % padrao.length];
+    const graves = [0, 1, 2].filter((i) => ACORDES[acorde][1][i] != null);
+    tocarCordas(p === 'b' ? [graves[0]] : p === 'B' ? [graves[1] ?? graves[0]] : [].concat(p));
+    autoViolao.timer = setTimeout(toque, 30000 / Number($('vlRitmo').value)); // duas notas por batida
+  };
+  toque();
+}
+
+function escolherModoViolao(modo) {
+  modoViolao = modo;
+  prefs.set('violaoModo', modo);
+  pararDedilhado();
+  renderViolao();
+}
+for (const b of document.querySelectorAll('[data-violao]')) b.onclick = () => { b.blur(); escolherModoViolao(b.dataset.violao); };
+$('vlAuto').onclick = () => { $('vlAuto').blur(); alternarDedilhado(); };
+$('vlRitmo').value = prefs.get('violaoRitmo', 90);
+$('vlRitmo').onchange = () => { prefs.set('violaoRitmo', Number($('vlRitmo').value)); $('vlRitmo').blur(); };
+$('vlPerto').value = prefs.get('violaoPerto', 100);
+$('vlPerto').oninput = () => mostrarVolume('vlPerto', 'vlPertoTxt');
+$('vlPerto').onchange = () => { prefs.set('violaoPerto', Number($('vlPerto').value)); $('vlPerto').blur(); };
+$('cfgViolao').value = prefs.get('violaoOuvir', 100);
+$('cfgViolao').oninput = () => { prefs.set('violaoOuvir', Number($('cfgViolao').value)); mostrarVolume('cfgViolao', 'cfgViolaoTxt'); };
+function mostrarVolume(id, txt) { const v = Number($(id).value); $(txt).textContent = v ? `${v}%` : 'mudo'; }
+mostrarVolume('vlPerto', 'vlPertoTxt');
+mostrarVolume('cfgViolao', 'cfgViolaoTxt');
 
 function renderViolao() {
   $('vlAcordes').replaceChildren(...ACORDES.map(([nome], i) => h('button', {
     class: 'btn secundario' + (i === acorde ? ' sel' : ''), onclick: () => { acorde = i; renderViolao(); },
   }, nome, h('kbd', {}, String((i + 1) % 10)))));
+  for (const b of document.querySelectorAll('[data-violao]')) marcar(b, 'ativa', b.dataset.violao === modoViolao);
+  const dedilhar = modoViolao === 'dedilhar';
+  $('vlPainelDed').hidden = !dedilhar;
+  $('vlDica').textContent = dedilhar
+    ? 'Clique em uma corda ou use as teclas Z a N para tocar uma de cada vez. Espaço liga e desliga o dedilhado sozinho, e você pode trocar de acorde (1 a 0) enquanto ele toca.'
+    : 'Escolha o acorde (1 a 0) e passe o mouse pelas cordas. Espaço ou ↓ toca todas, ↑ toca ao contrário.';
+  $('vlPadroes').replaceChildren(...DEDILHADOS.map(([nome], i) => h('button', {
+    class: 'btn small secundario' + (i === dedilhado ? ' sel' : ''),
+    onclick: () => { dedilhado = i; prefs.set('violaoDedilhado', i); if (autoViolao) autoViolao.passo = 0; renderViolao(); },
+  }, nome)));
   const casas = ACORDES[acorde][1];
   [...$('vlCordas').children].forEach((el, i) => {
     el.classList.toggle('muda', casas[i] == null);
@@ -122,7 +184,7 @@ function abrirViolao() {
       el.style.setProperty('--g', `${(5 - i * 0.7).toFixed(1)}px`);
       el.onpointerdown = () => tocarCordas([i]);
       // Só vale passar pela corda, não abrir a janela com o mouse já em cima dela.
-      el.onpointerenter = () => { if (performance.now() - abriuViolao > 300) tocarCordas([i]); };
+      el.onpointerenter = () => { if (modoViolao === 'batida' && performance.now() - abriuViolao > 300) tocarCordas([i]); };
       return el;
     }));
   }
@@ -130,7 +192,7 @@ function abrirViolao() {
   abriuViolao = performance.now();
   renderViolao();
 }
-$('vlFechar').onclick = () => { $('modalViolao').hidden = true; };
+$('vlFechar').onclick = () => { $('modalViolao').hidden = true; pararDedilhado(); };
 
 window.addEventListener('keydown', (e) => {
   if ($('modalViolao').hidden || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -138,6 +200,7 @@ window.addEventListener('keydown', (e) => {
   const corda = TECLAS_CORDA.indexOf(e.code);
   if (n) { acorde = (Number(n[1]) + 9) % 10; renderViolao(); }
   else if (corda >= 0) tocarCordas([corda]);
+  else if (e.code === 'Space' && modoViolao === 'dedilhar') alternarDedilhado();
   else if (e.code === 'Space' || e.code === 'ArrowDown') tocarCordas([0, 1, 2, 3, 4, 5]);
   else if (e.code === 'ArrowUp') tocarCordas([5, 4, 3, 2, 1, 0]);
   else return;
@@ -147,7 +210,7 @@ window.addEventListener('keydown', (e) => {
 // Outra pessoa tocando perto de mim.
 function aoTocarem(c, msg) {
   mundo?.nota(msg.id);
-  tocarNotas(msg.n, 0.8 * alcance(c, msg.id));
+  tocarNotas(msg.n, 0.8 * alcance(c, msg.id) * (msg.v ?? 1) * (prefs.get('violaoOuvir', 100) / 100));
 }
 
 // ── Sinuca ───────────────────────────────────────────────────────────────────

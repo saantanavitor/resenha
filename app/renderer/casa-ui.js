@@ -477,6 +477,13 @@ function minimizarTv(sim) {
   renderTv();
 }
 $('tvMinimizar').onclick = () => minimizarTv(!tvMini);
+
+// Tela cheia do YouTube. O vídeo é um iframe e fica com o mouse para ele: em tela cheia, uma
+// capa transparente por cima percebe o movimento (para mostrar os botões) e os dois cliques.
+$('tvCheia').onclick = () => { $('tvCheia').blur(); alternarTelaCheia($('tvPainel')); };
+$('tvCapa').ondblclick = () => alternarTelaCheia($('tvPainel'));
+document.addEventListener('fullscreenchange', () => renderTv());
+esconderParado($('tvPainel'));
 $('tvFechar').onclick = () => {
   const t = tvDaqui();
   tvAberta = false;
@@ -491,7 +498,12 @@ function renderTv() {
   atualizarTelas();
   if (!emCasa() || zonaAtual === 'corredor') { tvAberta = false; tvMini = prefs.get('tvMini', true); }
   const visivel = emCasa() && zonaAtual !== 'corredor' && (tvAberta || (!!video && tvFechadaEm !== `${zonaAtual}/${video.k}`));
+  // Sai da tela cheia antes de sumir, para não prender o mouse.
+  const cheia = document.fullscreenElement === $('tvPainel');
+  if (cheia && (!visivel || !video)) document.exitFullscreen().catch(() => {});
   $('tvPainel').hidden = !visivel;
+  marcar($('tvPainel'), 'cheia', cheia);
+  $('tvCheia').title = cheia ? 'Sair da tela cheia' : 'Tela cheia, só para você';
   marcar($('btnTv'), 'ligado', video);
 
   if (!visivel || !video) {
@@ -505,7 +517,7 @@ function renderTv() {
   }
   $('tvVideo').hidden = $('tvControles').hidden = !video;
   // O iframe não sai do lugar (senão o vídeo recomeça): só o CSS muda.
-  const mini = tvMini && !!video;
+  const mini = tvMini && !!video && !cheia;
   marcar($('tvPainel'), 'mini', mini);
   $('tvMinimizar').hidden = !video;
   $('tvMinimizar').textContent = mini ? '▴' : '–';
