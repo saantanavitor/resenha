@@ -66,9 +66,17 @@ const Pixel = (() => {
   }
 
   // Folha de uma pessoa: 4 direções x 5 poses, já com cabelo, acessório, cores e contorno.
+  // Cache com limite (LRU): o editor de visual gera uma variante por opção a cada clique
+  // (renderer/casa-ui.js, renderVisual), então sem limite isso cresce sem parar.
+  const LIMITE_AVATARES = 200;
   function pessoa(av) {
     const chave = JSON.stringify(av);
-    if (avatares.has(chave)) return avatares.get(chave);
+    if (avatares.has(chave)) {
+      const t = avatares.get(chave);
+      avatares.delete(chave);
+      avatares.set(chave, t); // mais recente por último
+      return t;
+    }
     const A = Casa.AVATAR;
     const { cel: [cw, ch], camadas } = S.gente;
     const W = dadosGente.width;
@@ -109,6 +117,7 @@ const Pixel = (() => {
     const t = tela(W, ch);
     t.getContext('2d').putImageData(d, 0, 0);
     avatares.set(chave, t);
+    if (avatares.size > LIMITE_AVATARES) avatares.delete(avatares.keys().next().value);
     return t;
   }
 
