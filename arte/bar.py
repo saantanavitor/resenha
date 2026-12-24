@@ -1,4 +1,4 @@
-# O bar dos fundos do quintal: balcão, prateleira, jukebox, e o que se pede nele.
+# O bar, ao lado da sala: balcão, prateleira, jukebox, e o que se pede nele.
 # Importado por render.py; os sprites entram na mesma folha dos móveis.
 from moveis import T, item
 from pets import mao
@@ -44,20 +44,20 @@ def _(m):
     m.caixa(1, -10, 55, w - 2, 10, 3, 'madeira')
 
 
-@item('neon_bar', 3, 0, parede=1)
+@item('neon_bar', 2, 0, parede=1)
 def _(m):
     letras = {'B': '110101110101110', 'A': '010101111101101', 'R': '110101110101101'}
-    m.caixa(6, -1, 15, 84, 1, 36, 'preto')
-    x = 14
+    m.caixa(2, -1, 18, 60, 1, 29, 'preto')
+    x = 5
     for ch in 'BAR':
         for i, b in enumerate(letras[ch]):
             if b == '1':
-                m.caixa(x + (i % 3) * 5, -2.5, 41 - (i // 3) * 5, 5, 1.5, 5, 'neon')
-        x += 20
+                m.caixa(x + (i % 3) * 4, -2.5, 39 - (i // 3) * 4, 4, 1.5, 4, 'neon')
+        x += 14
     # Caneca de chope acesa
-    m.caixa(74, -2.5, 21, 9, 1.5, 17, 'luz')
-    m.caixa(73, -2.5, 38, 11, 1.5, 4, 'espuma')
-    for x, z, ww, h in ((83, 34, 4, 2), (85, 25, 2, 11), (83, 25, 4, 2)):
+    m.caixa(48, -2.5, 23, 7, 1.5, 14, 'luz')
+    m.caixa(47, -2.5, 37, 9, 1.5, 4, 'espuma')
+    for x, z, ww, h in ((55, 33, 4, 2), (57, 26, 2, 9), (55, 26, 4, 2)):
         m.caixa(x, -2.5, z, ww, 1.5, h, 'luz')
 
 

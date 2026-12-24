@@ -477,3 +477,9 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 .lista-quartos > div { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-1); margin-bottom: 6px; }
 .lista-quartos span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .lista-quartos small { display: block; color: var(--texto-3); }
+
+/* Volume de quem está ouvindo o violão */
+.violao-ouvir { position: absolute; left: 15px; top: 72px; z-index: 2; margin: 0; font-size: 13px; }
+.violao-ouvir[hidden] { display: none; }
+.violao-ouvir input { width: 120px; accent-color: var(--acento); }
+#voTxt { min-width: 38px; }

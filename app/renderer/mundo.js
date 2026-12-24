@@ -447,7 +447,7 @@ class Mundo {
     let melhor = null;
     for (const i of this.planta.itens) {
       const m = Casa.MOVEIS[i.t];
-      if (!m.uso || Casa.zonaEm(this.planta, i.x, i.y) !== z) continue;
+      if (!m.uso || Casa.zonaEm(this.planta, Math.floor(i.x), i.y) !== z) continue;
       const b = Casa.base(i.t, i.g);
       const dx = Math.max(i.x - p.x, 0, p.x - (i.x + b.w - 1));
       const dy = Math.max(i.y - p.y, 0, p.y - (i.y + Math.max(1, b.h) - 1));
@@ -673,28 +673,28 @@ class Mundo {
 
     for (const r of Casa.PEDRAS) piso('pis_pedra', r[0] * T, r[1] * T, r[2] * T, r[3] * T);
     const casa = p.comodos.filter((k) => k.id !== 'quintal');
-    const aberto = (k) => k.id === 'corredor' || k.id === 'bar'; // sem parede do lado do quintal
     for (const k of casa) {
-      const meio = aberto(k) ? [k.x * T + 16, k.w * T] : [(k.x - 0.5) * T, (k.w + 1) * T];
+      const meio = k.id === 'corredor' ? [k.x * T + 16, k.w * T] : [(k.x - 0.5) * T, (k.w + 1) * T];
       piso(k.piso, meio[0], k.y * T, meio[1], k.h * T);
     }
-    for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (aberto(k) ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
+    for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (k.id === 'corredor' ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
     parede('par_tijolo', 0, 13.5 * T, (p.largura - 0.5) * T, 25 * T);
-    const bar = p.porId.get('bar');
-    parede(bar.parede, 0, 13.5 * T, (bar.x + bar.w) * T + 22, bar.y * T);
-    parede('par_tijolo', 0, 13.5 * T, (bar.x + bar.w) * T + 22, (bar.y + bar.h + 2) * T);
     for (const k of casa) if (k.porta) piso('pis_madeira', k.porta.x * T, k.porta.y * T, k.porta.w * T, 2 * T);
     // Paredes em pé: as de cima e as de baixo do corredor
     const xs = new Set(casa.filter((k) => k.porta).flatMap((k) => [`${k.x - 1},${k.y}`, `${k.x + k.w},${k.y}`]));
+    const s = Pixel.itens.par_tijolo;
+    // Ponta de uma parede em pé: a face que olha para quem joga, com base em y
+    const ponta = (x, y) => g.drawImage(Pixel.folha(), s.x, s.y + 10, 12, s.h - 10, x * T + 10, y - 54, 12, 54);
+    const passagens = new Map(casa.filter((k) => k.passagem).map((k) => [k.passagem.x, k.passagem]));
     for (const chave of xs) {
       const [x, y] = chave.split(',').map(Number);
-      if (y < 10) coluna(x, 0, 298);
+      const vao = y < 10 && passagens.get(x);
+      if (vao) { coluna(x, 0, vao.y * T - 54); ponta(x, vao.y * T); } // só até onde a passagem começa
+      else if (y < 10) coluna(x, 0, 298);
       else coluna(x, 448, 746);
     }
     coluna(p.largura - 1, 0, 746);
-    coluna(bar.x + bar.w, (bar.y - 2) * T, (bar.y + bar.h + 2) * T - 54);
-    const s = Pixel.itens.par_tijolo;
-    g.drawImage(Pixel.folha(), s.x, s.y + 10, 12, s.h - 10, 13 * T + 10, 298, 12, 54);
+    ponta(13, 352);
 
     // Itens chatos e de parede entram direto; o resto é ordenado por profundidade.
     this.objetos = [];
@@ -705,7 +705,7 @@ class Mundo {
         continue;
       }
       const sp = Pixel.itens[m.giros ? `${i.t}_${i.g}` : i.t];
-      const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, i.x, i.y) };
+      const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, Math.floor(i.x), i.y) };
       if (m.onde === 'tapete') { g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, o.x, o.y, sp.w, sp.h); continue; }
       const b = Casa.base(i.t, i.g);
       // Assento de frente fica atrás de quem senta; de costas, na frente.
@@ -721,10 +721,10 @@ class Mundo {
     }
     // Cerca do quintal
     const cerca = (t, x, y) => { const sp = Pixel.itens[t]; this.objetos.push({ sp, folha: Pixel.folha(), x: x * T + sp.ox, y: y * T + sp.oy, prof: (y + 1) * T }); };
-    for (let x = 1; x <= 12; x++) { cerca('cerca', x, 1); cerca('cerca', x, 34); }
-    for (let y = 1; y <= 34; y++) cerca('cerca_v', 0, y);
+    for (let x = 1; x <= 12; x++) { cerca('cerca', x, 1); cerca('cerca', x, 24); }
+    for (let y = 1; y <= 24; y++) cerca('cerca_v', 0, y);
     // Árvores fora da casa
-    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 38], [22, 39], [37, 28], [51, 29], [64, 28], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
+    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 28], [22, 29], [37, 28], [51, 29], [64, 28], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
     this.base = c;
     this.grama = null;
   }
@@ -895,7 +895,7 @@ class Mundo {
     const x = o.x + tx;
     const y = o.y + ty;
     const v = this.video?.zona === o.zona ? this.video.el : null;
-    const fonte = v && v.videoWidth ? v : this.telas.get(o.zona);
+    const fonte = v && v.videoWidth ? v : ['tv', 'jukebox'].includes(Casa.MOVEIS[o.i.t].uso) && this.telas.get(o.zona);
     if (!fonte || !(fonte.videoWidth || (fonte.complete && fonte.naturalWidth))) return;
     const fw = fonte.videoWidth || fonte.naturalWidth;
     const fh = fonte.videoHeight || fonte.naturalHeight;
@@ -913,12 +913,9 @@ class Mundo {
     const x1 = 13 * 32 + 10;
     const x2 = (this.planta.largura - 1) * 32 + 22;
     g.fillStyle = `rgba(24,18,74,${forca})`;
-    // Escurece tudo, menos dentro da casa e do bar.
-    const bar = this.planta.porId.get('bar');
     g.beginPath();
     g.rect(ox, oy, w + 1, h + 1);
     g.rect(x1, 0, x2 - x1, 800);
-    g.rect(13.5 * 32, 800, (bar.x + bar.w) * 32 + 22 - 13.5 * 32, (bar.y + bar.h + 2) * 32 - 800);
     g.fill('evenodd');
   }
 

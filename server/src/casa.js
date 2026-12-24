@@ -11,8 +11,8 @@ globalThis.Casa = (() => {
     cama_casal: { nome: 'Cama de casal', w: 2, h: 2, senta: 1, tinta: 1, q: 1 },
     criado_mudo: { nome: 'Criado-mudo', w: 1, h: 1, q: 1 },
     guarda_roupa: { nome: 'Guarda-roupa', w: 2, h: 1, q: 1, uso: 'avatar' },
-    escrivaninha: { nome: 'Escrivaninha', w: 2, h: 1, q: 1, uso: 'tv' },
-    mesa_pc: { nome: 'PC gamer', w: 2, h: 1, q: 1, uso: 'tv' },
+    escrivaninha: { nome: 'Escrivaninha', w: 2, h: 1, q: 1 },
+    mesa_pc: { nome: 'PC gamer', w: 2, h: 1, q: 1 },
     cadeira_gamer: { nome: 'Cadeira gamer', w: 1, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
     cadeira: { nome: 'Cadeira', w: 1, h: 1, giros: 1, senta: 1, q: 1 },
     sofa3: { nome: 'Sofá grande', w: 3, h: 1, giros: 1, senta: 1, tinta: 1, q: 1 },
@@ -22,7 +22,7 @@ globalThis.Casa = (() => {
     mesa_centro: { nome: 'Mesa de centro', w: 2, h: 1, q: 1 },
     tv: { nome: 'TV', w: 3, h: 1, q: 1, uso: 'tv' },
     tv_pequena: { nome: 'TV de tubo', w: 1, h: 1, q: 1, uso: 'tv' },
-    caixa_som: { nome: 'Caixa de som', w: 1, h: 1, q: 1, uso: 'tv' },
+    caixa_som: { nome: 'Caixa de som', w: 1, h: 1, q: 1 },
     estante: { nome: 'Estante', w: 2, h: 1, q: 1 },
     violao: { nome: 'Violão', w: 1, h: 1, q: 1, uso: 'violao' },
     teclado: { nome: 'Teclado', w: 2, h: 1, q: 1 },
@@ -46,7 +46,7 @@ globalThis.Casa = (() => {
     frigobar: { nome: 'Frigobar', w: 1, h: 1, tinta: 1, q: 1 },
     maquina_cafe: { nome: 'Cantinho do café', w: 1, h: 1, q: 1 },
     aquario: { nome: 'Aquário', w: 2, h: 1, q: 1 },
-    vitrola: { nome: 'Vitrola', w: 1, h: 1, q: 1, uso: 'tv' },
+    vitrola: { nome: 'Vitrola', w: 1, h: 1, q: 1 },
     bateria: { nome: 'Bateria', w: 2, h: 1, tinta: 1, q: 1 },
     telescopio: { nome: 'Telescópio', w: 1, h: 1, q: 1 },
     cavalete: { nome: 'Cavalete', w: 1, h: 1, q: 1 },
@@ -94,11 +94,11 @@ globalThis.Casa = (() => {
     geladeira: { w: 1, h: 1, uso: 'geladeira' }, fogao: { w: 1, h: 1 }, balcao: { w: 1, h: 1 }, pia: { w: 2, h: 1 }, filtro_barro: { w: 1, h: 1 },
     mesa_lan: { w: 2, h: 1, uso: 'tela' }, // desenhada por peças: ver MESA
     escritorio: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 }, trono: { w: 1, h: 1, giros: 1, senta: 1, tinta: 1 },
-    mesa_jantar: { w: 3, h: 2, tinta: 1 }, vaso: { w: 1, h: 1, senta: 1 }, pia_banheiro: { w: 1, h: 1 }, banheira: { w: 2, h: 1 },
+    mesa_jantar: { w: 3, h: 2, tinta: 1 },
     sinuca: { w: 4, h: 2, uso: 'sinuca' }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
     churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
     arbusto: { w: 1, h: 1 }, varal: { w: 3, h: 1 }, cerca: { w: 1, h: 1 }, cerca_v: { w: 1, h: 1 }, capacho: { w: 1, h: 1, onde: 'tapete' },
-    balcao_bar: { w: 6, h: 1, uso: 'bar' }, prateleira_bar: { w: 5, h: 0, onde: 'parede' }, neon_bar: { w: 3, h: 0, onde: 'parede' }, // arte/bar.py
+    balcao_bar: { w: 6, h: 1, uso: 'bar' }, prateleira_bar: { w: 5, h: 0, onde: 'parede' }, neon_bar: { w: 2, h: 0, onde: 'parede' }, // arte/bar.py
     jukebox: { w: 1, h: 1, uso: 'jukebox' }, barril: { w: 1, h: 1 }, pista: { w: 3, h: 3, onde: 'tapete' },
   };
 
@@ -173,9 +173,9 @@ globalThis.Casa = (() => {
   // Linhas: 0-1 parede | 2-8 cômodos de cima | 9-10 parede | 11-13 corredor | 14-15 parede |
   // 16-22 cômodos de baixo | 23-24 parede de fora. Os quartos crescem para a direita, em
   // pares (um em cima, um embaixo), conforme entram moradores. A sala de jogos e o cinema
-  // também crescem, e empurram os quartos para a direita. Nos fundos do quintal fica o bar
-  // (27-33), aberto para ele: por crescer para baixo, não mexe no lugar do resto da casa.
-  const ALTURA = 37;
+  // também crescem, e empurram os quartos para a direita. O bar é a outra metade da sala: entre os
+  // dois há só uma ponta de parede, e a passagem ocupa o resto da coluna.
+  const ALTURA = 25;
   const QW = 8;
   const QH = 7;
   const PORTA_Q = 3; // a porta do quarto, contando da esquerda dele
@@ -193,48 +193,40 @@ globalThis.Casa = (() => {
   }
 
   const COMUNS = [
-    { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 32, aberto: true, piso: 'pis_grama' },
+    { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 22, aberto: true, piso: 'pis_grama' },
     { id: 'corredor', nome: 'Corredor', x: 13, y: 11, w: 0, h: 3, aberto: true, piso: 'pis_madeira', parede: 'par_listras', cor: 4 },
-    { id: 'sala', nome: 'Sala', x: 14, y: 2, w: 16, h: 7, piso: 'pis_madeira', parede: 'par_listras', cor: 4, porta: { x: 20, y: 9, w: 3 } },
-    { id: 'cozinha', nome: 'Cozinha', x: 14, y: 16, w: 10, h: 7, piso: 'pis_xadrez', parede: 'par_azulejo', porta: { x: 17, y: 14, w: 3 } },
-    { id: 'banheiro', nome: 'Banheiro', x: 25, y: 16, w: 5, h: 7, piso: 'pis_azulejo', parede: 'par_azulejo', porta: { x: 27, y: 14, w: 1 } },
+    { id: 'sala', nome: 'Sala', x: 14, y: 2, w: 7, h: 7, piso: 'pis_madeira', parede: 'par_listras', cor: 4, porta: { x: 16, y: 9, w: 3 } },
+    { id: 'bar', nome: 'Bar', x: 22, y: 2, w: 8, h: 7, piso: 'pis_taco', parede: 'par_tijolo', passagem: { x: 21, y: 4, h: 5 } },
+    { id: 'cozinha', nome: 'Cozinha', x: 14, y: 16, w: 16, h: 7, piso: 'pis_xadrez', parede: 'par_azulejo', porta: { x: 17, y: 14, w: 3 } },
     { id: 'jogos', nome: 'Sala de jogos', x: 31, y: 2, w: 13, h: 7, piso: 'pis_jogos', parede: 'par_lisa', cor: 6, porta: { x: 36, y: 9, w: 3 } },
     { id: 'cinema', nome: 'Cinema', x: 31, y: 16, w: 13, h: 7, piso: 'pis_carpete', parede: 'par_escura', porta: { x: 31, y: 14, w: 3 } },
-    { id: 'bar', nome: 'Bar', x: 13, y: 27, w: 17, h: 7, piso: 'pis_taco', parede: 'par_tijolo' },
   ];
 
   // [móvel, x, y, giro, cor]. Na parede, y é a primeira linha do chão abaixo dela.
   const DECORACAO = [
     // Sala
-    ['tapete_g', 18, 4, 0, 0], ['estante', 14, 2], ['estante', 16, 2], ['caixa_som', 19, 2], ['tv', 20, 2], ['caixa_som', 23, 2],
-    ['janela', 24, 2], ['bandeira', 26, 2], ['violao', 28, 2], ['planta', 29, 2], ['mesa_centro', 20, 4], ['sofa3', 20, 6, 2, 1],
-    ['poltrona', 18, 5, 3, 2], ['poltrona', 24, 5, 1, 2], ['sofa2', 27, 5, 1, 5], ['abajur', 14, 5], ['cachorro', 14, 8], ['puff', 16, 7, 0, 7],
-    ['coqueirinho', 29, 8],
-    // Cozinha
-    ['geladeira', 14, 16], ['fogao', 15, 16], ['lixeira', 16, 16], ['pia', 20, 16], ['filtro_barro', 22, 16], ['balcao', 23, 16],
-    ['armario_par', 20, 16], ['relogio', 23, 16], ['mesa_jantar', 17, 19, 0, 0], ['cadeira', 16, 19, 3], ['cadeira', 16, 20, 3], ['cadeira', 20, 19, 1],
-    ['cadeira', 20, 20, 1], ['cadeira', 18, 18, 0], ['cadeira', 18, 21, 2], ['planta', 14, 22], ['coqueirinho', 23, 22],
-    // Banheiro
-    ['vaso', 25, 16], ['pia_banheiro', 29, 16], ['espelho', 29, 16], ['banheira', 28, 20], ['tapete_m', 25, 19, 0, 4], ['planta', 25, 22],
+    ['tapete_r', 16, 3, 0, 0], ['estante', 14, 2], ['tv', 16, 2], ['violao', 19, 2], ['planta', 20, 2], ['poltrona', 15, 4, 3, 2], ['poltrona', 19, 4, 1, 2],
+    ['sofa3', 16, 5, 2, 1], ['cachorro', 14, 8], ['abajur', 14, 6],
+    // Bar
+    ['pista', 21, 4], ['jukebox', 22, 2], ['neon_bar', 23, 2], ['prateleira_bar', 25, 2], ['balcao_bar', 24, 4],
+    ['cadeira_bar', 24, 5, 2], ['cadeira_bar', 25, 5, 2], ['cadeira_bar', 26, 5, 2], ['cadeira_bar', 27, 5, 2], ['cadeira_bar', 28, 5, 2], ['cadeira_bar', 29, 5, 2],
+    ['mesa_bar', 24, 7], ['cadeira_bar', 23, 7, 3], ['cadeira_bar', 25, 7, 1], ['mesa_bar', 28, 7], ['cadeira_bar', 27, 7, 3], ['cadeira_bar', 29, 7, 1],
+    // Cozinha: uma mesa comprida para a casa toda
+    ['geladeira', 14, 16], ['fogao', 15, 16], ['lixeira', 16, 16], ['pia', 20, 16], ['filtro_barro', 22, 16], ['balcao', 23, 16], ['balcao', 24, 16], ['maquina_cafe', 25, 16],
+    ['armario_par', 20, 16], ['relogio', 23, 16], ['janela', 27, 16], ['planta', 29, 16], ['planta', 14, 22], ['coqueirinho', 29, 22],
+    ['mesa_jantar', 19, 19, 0, 0], ['mesa_jantar', 22, 19, 0, 0], ['cadeira', 18, 19, 3], ['cadeira', 18, 20, 3], ['cadeira', 25, 19, 1], ['cadeira', 25, 20, 1],
+    ...[19, 20, 21, 22, 23, 24].flatMap((x) => [['cadeira', x, 18, 0], ['cadeira', x, 21, 2]]),
     // Sala de jogos
     ['fliper1', 31, 2], ['fliper2', 32, 2], ['neon', 34, 2], ['sinuca', 32, 4], ['pebolim', 32, 7], ['puff', 31, 8, 0, 3],
-    // Cinema
-    ['planta', 34, 16], ['puff', 33, 22, 0, 6], ['puff', 31, 21, 0, 0],
     // Corredor
     ['mural', 24, 11], ['quadro', 28, 11], ['relogio', 32, 11], ['poster1', 41, 11], ['planta', 30, 11], ['coqueirinho', 43, 11], ['quadro', 15, 11],
     // Quintal
     ['piscina', 2, 4], ['boia', 3, 5], ['cadeira_bar', 8, 5, 1], ['cadeira_bar', 8, 7, 1], ['caixa_som', 8, 2], ['churrasqueira', 10, 2], ['cooler', 12, 2],
     ['arbusto', 1, 2], ['arbusto', 2, 2], ['arbusto', 6, 2], ['varal', 2, 10], ['arvore', 1, 14], ['arvore', 10, 21], ['rede', 2, 20, 0, 5],
     ['mesa_bar', 9, 16], ['cadeira_bar', 8, 16, 3], ['cadeira_bar', 10, 16, 1], ['cadeira_bar', 9, 15, 0], ['cadeira_bar', 9, 17, 2],
-    ['mesa_bar', 5, 16], ['cadeira_bar', 4, 16, 3], ['cadeira_bar', 6, 16, 1], ['cadeira_bar', 5, 17, 2], ['arbusto', 6, 23], ['arbusto', 1, 23],
-    ['arvore', 1, 27], ['arbusto', 1, 33], ['arbusto', 7, 33], ['arbusto', 12, 33], ['barril', 12, 26], ['mesa_bar', 5, 29], ['cadeira_bar', 4, 29, 3], ['cadeira_bar', 6, 29, 1], ['puff', 3, 31, 0, 2],
-    // Bar
-    ['pista', 14, 28], ['jukebox', 15, 27], ['neon_bar', 16, 27], ['prateleira_bar', 20, 27], ['balcao_bar', 20, 29], ['dardos', 26, 27], ['poster2', 27, 27], ['barril', 28, 27], ['barril', 29, 27],
-    ['cadeira_bar', 20, 30, 2], ['cadeira_bar', 21, 30, 2], ['cadeira_bar', 22, 30, 2], ['cadeira_bar', 23, 30, 2], ['cadeira_bar', 24, 30, 2], ['cadeira_bar', 25, 30, 2],
-    ['mesa_bar', 18, 32], ['cadeira_bar', 17, 32, 3], ['cadeira_bar', 19, 32, 1], ['mesa_bar', 23, 32], ['cadeira_bar', 22, 32, 3], ['cadeira_bar', 24, 32, 1],
-    ['mesa_bar', 28, 31], ['cadeira_bar', 27, 31, 3], ['cadeira_bar', 29, 31, 1], ['cadeira_bar', 28, 32, 2], ['coqueirinho', 29, 33], ['planta', 13, 33],
+    ['mesa_bar', 5, 16], ['cadeira_bar', 4, 16, 3], ['cadeira_bar', 6, 16, 1], ['cadeira_bar', 5, 17, 2], ['arbusto', 12, 23], ['arbusto', 7, 23], ['arbusto', 1, 23],
   ];
-  const PEDRAS = [[6, 11, 8, 3], [7, 2, 6, 2], [8, 14, 4, 5], [8, 19, 2, 7], [8, 26, 5, 6]]; // caminho de pedra no quintal
+  const PEDRAS = [[6, 11, 8, 3], [7, 2, 6, 2], [8, 14, 4, 5]]; // caminho de pedra no quintal
 
   const decorPadrao = (n) => ({
     parede: ['par_lisa', 'par_listras'][n % 2],
@@ -242,7 +234,7 @@ globalThis.Casa = (() => {
     piso: ['pis_madeira', 'pis_taco'][(n >> 1) % 2],
     itens: [
       ['tapete_m', 2, 3, 0, (n * 3 + 1) % 10], ['cama_casal', 0, 0, 0, (n * 3) % 10], ['criado_mudo', 2, 0], ['guarda_roupa', 4, 0],
-      ['escrivaninha', 6, 0], ['cadeira', 6, 1, 2], ['planta', 0, 6], ['poltrona', 7, 4, 1, (n * 3 + 2) % 10], [`poster${(n % 3) + 1}`, 1, -1],
+      ['escrivaninha', 6, 0], ['cadeira', 6, 1, 2], ['tv_pequena', 7, 2, 1], ['planta', 0, 6], ['poltrona', 7, 4, 1, (n * 3 + 2) % 10], [`poster${(n % 3) + 1}`, 1, -1],
     ].map(([t, x, y, g = 0, c = 0]) => ({ t, x, y, g, c })),
   });
 
@@ -288,10 +280,11 @@ globalThis.Casa = (() => {
     por('poster3', LAN_X, 2);
     por('dardos', fim - 1, 2);
     por('puff', fim, 8, 0, 2);
-    // Cinema: o telão fica no meio das poltronas, que enchem a largura da sala
-    por('telao', Math.floor((36 + fim) / 2) - 3, 16);
-    por('pipoqueira', fim, 17);
-    for (const y of [19, 21]) for (let x = 36; x < fim; x++) por('cadeira_cinema', x, y, 2);
+    // Cinema (de 31 até fim): o telão fica no meio da sala, mesmo que caia em meio ladrilho, e as
+    // poltronas enchem a largura, com um corredor igual de cada lado.
+    por('telao', (31 + fim + 1) / 2 - MOVEIS.telao.w / 2, 16);
+    por('pipoqueira', fim, 16);
+    for (const y of [18, 20, 22]) for (let x = 33; x <= fim - 2; x++) por('cadeira_cinema', x, y, 2);
     itens.push({ t: 'coqueirinho', x: largura - 2, y: 12, g: 0, c: 0 });
     for (let n = 0; n < cols * 2; n++) {
       const q = porN.get(n);
@@ -310,6 +303,7 @@ globalThis.Casa = (() => {
     };
     for (const c of comodos) abrir(c, c.x, c.y, c.w, c.h);
     // O vão da porta conta como corredor: só se entra no cômodo ao passar dele.
+    for (const c of comodos) if (c.passagem) abrir(c, c.passagem.x, c.passagem.y, 1, c.passagem.h);
     const corredor = comodos.find((c) => c.id === 'corredor');
     for (const c of comodos) if (c.porta) abrir(corredor, c.porta.x, c.porta.y, c.porta.w, 2);
     for (const i of itens) {
@@ -327,6 +321,8 @@ globalThis.Casa = (() => {
   const dentro = (p, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < p.largura && y < p.altura;
   const livre = (p, x, y) => dentro(p, x, y) && !p.solido[y * p.largura + x];
   const zonaEm = (p, x, y) => (dentro(p, x, y) ? p.zona[y * p.largura + x] : null);
+  // Só TV (e a jukebox, no bar) toca YouTube. O telão pode começar em meio ladrilho.
+  const temTv = (p, zona) => p.itens.some((i) => ['tv', 'jukebox'].includes(MOVEIS[i.t].uso) && zonaEm(p, Math.floor(i.x), i.y) === zona);
   const naAgua = (x, y) => x >= 2 && x <= 6 && y >= 4 && y <= 7;
 
   // Posição inicial: dentro do próprio quarto, ao lado da porta.
@@ -457,7 +453,7 @@ globalThis.Casa = (() => {
 
   return {
     COMIDAS, GOLES, MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
-    montar, base, livre, zonaEm, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar,
+    montar, base, livre, zonaEm, temTv, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar,
     limparAvatar, avatarPadrao, cabe, limparDecor,
   };
 })();

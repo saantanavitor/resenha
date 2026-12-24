@@ -427,8 +427,10 @@ export class Grupo extends DurableObject {
   // O último a sair pausa a TV; o primeiro a entrar continua de onde parou.
   ocupacaoTv(zona, ignorar) {
     const t = zona && this.tvs().get(zona);
-    if (!t || (!t.tocando && !t.auto)) return;
+    if (!t) return;
     const p = this.planta();
+    if (!Casa.temTv(p, zona)) return this.salvarTv(zona, { ...t, fila: [] }); // tiraram a TV do quarto
+    if (!t.tocando && !t.auto) return;
     const temGente = this.ctx.getWebSockets().some((s) => {
       const a = s !== ignorar && s.readyState === WebSocket.OPEN && s.deserializeAttachment();
       return a && a.casa && Casa.zonaEm(p, a.casa.x, a.casa.y) === zona;
@@ -439,7 +441,7 @@ export class Grupo extends DurableObject {
 
   async tv(att, msg, negar) {
     const zona = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
-    if (!zona || zona === 'corredor') return negar('Entre em um cômodo para usar a TV.');
+    if (!zona || !Casa.temTv(this.planta(), zona)) return negar('Este cômodo não tem TV.');
     const agora = Date.now();
     let t = this.tvs().get(zona) || { fila: [], tocando: true, pos: 0, desde: agora };
     const pos = this.tvPublica(t).pos;
@@ -690,6 +692,7 @@ export class Grupo extends DurableObject {
         const decor = msg.decor ? JSON.stringify(Casa.limparDecor(this.quartoDe(eu), msg.decor)) : null; // null = padrão
         this.sql.exec('UPDATE membros SET decor = ? WHERE id = ?', decor, eu);
         this.enviarQuartos();
+        this.ocupacaoTv('q' + this.quartoDe(eu));
         return;
       }
 
@@ -921,6 +924,10 @@ export class Grupo extends DurableObject {
     if (!att.casa || !n.length) return;
     const v = Number.isFinite(msg.v) ? Math.max(0, Math.min(1, msg.v)) : 1; // volume que quem toca escolheu
     if (!v) return;
+    // Só se toca onde há um violão, e o som fica nesse cômodo.
+    const p = this.planta();
+    const zona = Casa.zonaEm(p, att.casa.x, att.casa.y);
+    if (!p.itens.some((i) => i.t === 'violao' && Casa.zonaEm(p, i.x, i.y) === zona)) return;
     const texto = JSON.stringify({ type: 'corda', id: att.membro, n, v });
     for (const alvo of this.ctx.getWebSockets()) {
       const a = alvo !== ws && alvo.deserializeAttachment();

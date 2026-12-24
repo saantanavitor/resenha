@@ -62,6 +62,7 @@ function sincronizarMundo(c) {
   const z = mundo.ativo ? mundo.zonaDe(c.eu) : null;
   if (z !== zonaAtual) {
     zonaAtual = z;
+    violaoAoTrocarDeComodo();
     fecharMenu();
   }
 }
@@ -114,6 +115,7 @@ function aoMudarPosicao() {
   const z = mundo.zonaDe(chamada?.conexao.eu);
   if (z === zonaAtual) return;
   zonaAtual = z;
+  violaoAoTrocarDeComodo();
   if (decoracao && z !== 'q' + decoracao.n) fecharDecoracao();
   render();
 }
@@ -235,7 +237,8 @@ function renderUsuario() {
   marcar($('btnTransmitir'), 'ligado', rtc.tela);
   $('btnTransmitir').title = rtc.tela ? 'Parar transmissão' : pode ? 'Transmitir tela para quem está no cômodo' : 'Sem permissão para transmitir';
   marcar($('btnTv'), 'ligado', conexao.tvs.has(zonaAtual));
-  $('btnTv').disabled = zonaAtual === 'corredor';
+  $('btnTv').disabled = !temTvAqui();
+  $('btnTv').title = temTvAqui() ? '' : 'Este cômodo não tem TV';
 }
 
 $('btnExpandir').onclick = () => {
@@ -510,12 +513,13 @@ let tvEnviado = null;
 let tvArrastando = false;
 let tvMini = prefs.get('tvMini', true); // tocando, o painel vira uma barrinha no canto
 
+const temTvAqui = () => emCasa() && !!mundo?.planta && Casa.temTv(mundo.planta, zonaAtual); // só TV e jukebox tocam
 const tvDaqui = () => (emCasa() ? chamada.conexao.tvs.get(zonaAtual) : null) || null;
 const tvPos = (t) => (t.tocando ? t.pos + (performance.now() - t.em) / 1000 : t.pos);
 const tvPedir = (acao, extra = {}) => chamada?.conexao.enviar({ type: 'tv', acao, k: tvDaqui()?.fila[0].k, ...extra });
 
 function abrirTv() {
-  if (zonaAtual === 'corredor') return toast('Entre em um cômodo para usar a TV.');
+  if (!temTvAqui()) return toast('Este cômodo não tem TV.');
   tvAberta = true;
   tvFechadaEm = null;
   tvMini = false;
@@ -553,8 +557,8 @@ function renderTv() {
   const t = tvDaqui();
   const video = t?.fila[0];
   atualizarTelas();
-  if (!emCasa() || zonaAtual === 'corredor') { tvAberta = false; tvMini = prefs.get('tvMini', true); }
-  const visivel = emCasa() && zonaAtual !== 'corredor' && (tvAberta || (!!video && tvFechadaEm !== `${zonaAtual}/${video.k}`));
+  if (!temTvAqui()) { tvAberta = false; tvMini = prefs.get('tvMini', true); }
+  const visivel = temTvAqui() && (tvAberta || (!!video && tvFechadaEm !== `${zonaAtual}/${video.k}`));
   // Sai da tela cheia antes de sumir, para não prender o mouse.
   const cheia = document.fullscreenElement === $('tvPainel');
   if (cheia && (!visivel || !video)) document.exitFullscreen().catch(() => {});

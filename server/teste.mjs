@@ -119,15 +119,17 @@ assert.equal(Casa.zonaEm(b.planta, b.pos.x, b.pos.y), 'corredor');
 b.enviar({ type: 'r', p: a.id, d: 'vazou' });
 
 // TV: pôr vídeo, pausar sozinha quando o cômodo esvazia e voltar quando alguém entra
-b.ir(21, 8);
+b.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' }); // no corredor não há TV
+await b.espera('erro');
+b.ir(17, 8);
 b.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' });
 const tv = await a.espera('tv', (m) => m.zona === 'sala');
 assert.ok(tv.tv.tocando);
 console.log('título do vídeo:', tv.tv.fila[0].titulo);
 assert.ok(!a.msgs.some((m) => m.type === 'r'), 'voz vazou para outro cômodo');
-b.ir(21, 11);
+b.ir(17, 11);
 assert.equal((await a.espera('tv')).tv.tocando, false);
-b.ir(21, 8);
+b.ir(17, 8);
 assert.equal((await a.espera('tv')).tv.tocando, true);
 b.enviar({ type: 'tv', acao: 'pular', k: tv.tv.fila[0].k });
 assert.equal((await a.espera('tv')).tv, null);
@@ -176,9 +178,9 @@ const c = new Cliente(c1);
 await c.espera('init');
 c.enviar({ type: 'casa-entrar' });
 c.pos = (await a.espera('membro', (m) => m.membro.id === c.id && m.membro.casa)).membro.casa;
-c.ir(23, 30);
-await a.espera('m', (m) => m.id === c.id && m.x === 23 && m.y === 30);
-assert.equal(Casa.zonaEm(c.planta, 23, 30), 'bar');
+c.ir(26, 5);
+await a.espera('m', (m) => m.id === c.id && m.x === 26 && m.y === 5);
+assert.equal(Casa.zonaEm(c.planta, 26, 5), 'bar');
 const chopp = Casa.COMIDAS.findIndex((k) => k.t === 'chopp');
 c.enviar({ type: 'pegar', i: chopp });
 assert.equal((await a.espera('membro', (m) => m.membro.id === c.id && m.membro.mao)).membro.mao.i, chopp);
@@ -186,6 +188,32 @@ c.enviar({ type: 'gole' });
 assert.equal((await a.espera('gole')).mao.n, Casa.GOLES - 1);
 c.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' });
 assert.equal((await a.espera('tv', (m) => m.zona === 'bar')).tv.fila.length, 1);
+// Violão: só onde há um, e só quem está no cômodo ouve
+a.ir(18, 3);
+await c.espera('m', (m) => m.id === a.id && m.x === 18 && m.y === 3);
+c.msgs.length = 0;
+c.enviar({ type: 'corda', n: [40] }); // no bar não há violão
+a.enviar({ type: 'corda', n: [45] });
+a.enviar({ type: 'emote', e: 0 });
+await c.espera('emote'); // a nota de antes já teria chegado
+assert.ok(!c.msgs.some((m) => m.type === 'corda'), 'o violão vazou para o bar');
+c.ir(20, 5);
+await a.espera('m', (m) => m.id === c.id && m.x === 20 && m.y === 5);
+a.enviar({ type: 'corda', n: [50] });
+assert.deepEqual((await c.espera('corda')).n, [50]);
+assert.ok(!a.msgs.some((m) => m.type === 'corda'), 'tocou violão onde não há');
+
+// Só TV toca YouTube; no cinema, telão e poltronas ficam no meio da sala
+const so = (itens) => Casa.montar([{ n: 0, dono: 'x', nome: 'X', decor: { itens: itens.map((t, x) => ({ t, x: x * 2, y: 0, g: 0, c: 0 })) } }]);
+assert.ok(!Casa.temTv(so(['vitrola', 'caixa_som', 'mesa_pc']), 'q0'));
+assert.ok(Casa.temTv(so(['vitrola', 'tv_pequena']), 'q0') && Casa.temTv(p50, 'cinema') && !Casa.temTv(p50, 'cozinha'));
+for (const p of [a.planta, p50]) {
+  const k = p.porId.get('cinema');
+  const telao = p.itens.find((i) => i.t === 'telao');
+  const xs = p.itens.filter((i) => i.t === 'cadeira_cinema').map((i) => i.x);
+  assert.equal(telao.x + 3.5, k.x + k.w / 2);
+  assert.equal((Math.min(...xs) + Math.max(...xs) + 1) / 2, k.x + k.w / 2);
+}
 a.enviar({ type: 'expulsar', membro: c.id });
 await a.espera('quartos', (m) => m.quartos.length === 2);
 

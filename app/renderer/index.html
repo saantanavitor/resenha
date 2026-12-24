@@ -38,6 +38,9 @@
       <button class="x" id="mapaFechar" title="Esconder o mapa (N)" aria-label="Esconder o mapa">×</button>
     </section>
 
+    <!-- Alguém tocando violão no cômodo: volume só para mim -->
+    <label class="placa violao-ouvir" id="violaoOuvir" title="Volume só para você" hidden>🎸 <span id="voNome"></span> <input type="range" id="voVolume" min="0" max="100" step="5" aria-label="Volume do violão, só para você"> <span id="voTxt"></span></label>
+
     <!-- TV do cômodo (YouTube) -->
     <section class="tv-painel painel-jogo" id="tvPainel" hidden>
       <header><div class="tv-nome"><b id="tvTitulo">TV</b><small id="tvSub"></small></div><button class="x" id="tvMinimizar" title="Minimizar" hidden>–</button><button class="x" id="tvFechar" title="Fechar">×</button></header>

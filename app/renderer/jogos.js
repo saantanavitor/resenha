@@ -51,7 +51,7 @@ function somDaCorda(ctx, midi) {
   return cordasProntas.get(midi);
 }
 
-function tocarNotas(notas, volume = 1) {
+function tocarNotas(notas, volume = 1, saida = null) {
   const rtc = chamada?.rtc;
   if (!rtc?.ctx || !volume) return;
   notas.forEach((m, i) => {
@@ -59,7 +59,7 @@ function tocarNotas(notas, volume = 1) {
     const g = rtc.ctx.createGain();
     f.buffer = somDaCorda(rtc.ctx, m);
     g.gain.value = 0.5 * volume;
-    f.connect(g).connect(rtc.mestre);
+    f.connect(g).connect(saida || rtc.mestre);
     f.start(rtc.ctx.currentTime + i * 0.024);
   });
 }
@@ -89,6 +89,8 @@ const ACORDES = [ // casa em cada corda, da grave para a aguda; null não toca
 const TECLAS_CORDA = ['KeyZ', 'KeyX', 'KeyC', 'KeyV', 'KeyB', 'KeyN'];
 let acorde = 0;
 let abriuViolao = 0;
+let violaoFora = null; // saída do violão dos outros, com o volume que eu escolhi
+let tocandoFora = null; // { zona, timer } alguém tocando perto de mim
 let modoViolao = prefs.get('violaoModo', 'batida'); // 'batida' (o mouse passa e toca) | 'dedilhar' (corda por corda)
 
 // Dedilhados prontos: b = corda mais grave do acorde, B = o outro baixo; 3, 4 e 5 = sol, si e mi.
@@ -127,11 +129,11 @@ function pararDedilhado() {
 
 function alternarDedilhado() {
   if (autoViolao) return pararDedilhado();
-  autoViolao = { passo: 0 };
+  autoViolao = { passo: 0, zona: zonaAtual };
   $('vlAuto').textContent = 'Parar';
   const toque = () => {
     if (!autoViolao) return;
-    if ($('modalViolao').hidden || !emCasa()) { pararDedilhado(); return; }
+    if ($('modalViolao').hidden || !emCasa() || zonaAtual !== autoViolao.zona) { pararDedilhado(); return; }
     const padrao = DEDILHADOS[dedilhado][1];
     const p = padrao[autoViolao.passo++ % padrao.length];
     const graves = [0, 1, 2].filter((i) => ACORDES[acorde][1][i] != null);
@@ -154,11 +156,21 @@ $('vlRitmo').onchange = () => { prefs.set('violaoRitmo', Number($('vlRitmo').val
 $('vlPerto').value = prefs.get('violaoPerto', 100);
 $('vlPerto').oninput = () => mostrarVolume('vlPerto', 'vlPertoTxt');
 $('vlPerto').onchange = () => { prefs.set('violaoPerto', Number($('vlPerto').value)); $('vlPerto').blur(); };
-$('cfgViolao').value = prefs.get('violaoOuvir', 100);
-$('cfgViolao').oninput = () => { prefs.set('violaoOuvir', Number($('cfgViolao').value)); mostrarVolume('cfgViolao', 'cfgViolaoTxt'); };
+// O volume de quem ouve aparece em dois lugares: nas Configurações e na plaquinha de quem está tocando.
+for (const id of ['cfgViolao', 'voVolume']) {
+  $(id).value = prefs.get('violaoOuvir', 100);
+  $(id).oninput = () => { prefs.set('violaoOuvir', Number($(id).value)); volumeDeQuemOuve(); };
+}
+function volumeDeQuemOuve() {
+  const v = prefs.get('violaoOuvir', 100);
+  $('cfgViolao').value = $('voVolume').value = v;
+  mostrarVolume('cfgViolao', 'cfgViolaoTxt');
+  mostrarVolume('voVolume', 'voTxt');
+  if (violaoFora) violaoFora.gain.setTargetAtTime(v / 100, violaoFora.context.currentTime, 0.02);
+}
 function mostrarVolume(id, txt) { const v = Number($(id).value); $(txt).textContent = v ? `${v}%` : 'mudo'; }
 mostrarVolume('vlPerto', 'vlPertoTxt');
-mostrarVolume('cfgViolao', 'cfgViolaoTxt');
+volumeDeQuemOuve();
 
 function renderViolao() {
   $('vlAcordes').replaceChildren(...ACORDES.map(([nome], i) => h('button', {
@@ -213,8 +225,41 @@ window.addEventListener('keydown', (e) => {
 
 // Outra pessoa tocando perto de mim.
 function aoTocarem(c, msg) {
-  mundo?.nota(msg.id);
-  tocarNotas(msg.n, 0.8 * alcance(c, msg.id) * (msg.v ?? 1) * (prefs.get('violaoOuvir', 100) / 100));
+  const perto = alcance(c, msg.id);
+  if (!perto) return; // o violão não sai do cômodo dele
+  mundo.nota(msg.id);
+  const rtc = chamada?.rtc;
+  if (!rtc?.ctx) return;
+  if (violaoFora?.context !== rtc.ctx) {
+    violaoFora = rtc.ctx.createGain();
+    violaoFora.gain.value = prefs.get('violaoOuvir', 100) / 100;
+    violaoFora.connect(rtc.mestre);
+  }
+  tocarNotas(msg.n, 0.8 * perto * (msg.v ?? 1), violaoFora);
+  // Plaquinha com o volume: fica enquanto a pessoa toca e some um pouco depois.
+  $('voNome').textContent = `${c.membros.get(msg.id)?.nome || 'Alguém'} no violão`;
+  $('violaoOuvir').hidden = false;
+  clearTimeout(tocandoFora?.timer);
+  tocandoFora = { zona: zonaAtual, timer: setTimeout(esconderViolao, 8000) };
+}
+
+function esconderViolao() {
+  if ($('violaoOuvir').matches(':hover') && emCasa()) { tocandoFora.timer = setTimeout(esconderViolao, 2000); return; }
+  $('violaoOuvir').hidden = true;
+  tocandoFora = null;
+}
+
+// Saí do cômodo: as notas que ainda soavam param junto.
+function violaoAoTrocarDeComodo() {
+  if (!tocandoFora || (emCasa() && zonaAtual === tocandoFora.zona)) return;
+  clearTimeout(tocandoFora.timer);
+  tocandoFora = null;
+  $('violaoOuvir').hidden = true;
+  const g = violaoFora;
+  violaoFora = null; // o próximo violão ganha outra saída
+  if (!g) return;
+  g.gain.setTargetAtTime(0, g.context.currentTime, 0.05);
+  setTimeout(() => g.disconnect(), 400);
 }
 
 // ── Sinuca ───────────────────────────────────────────────────────────────────
@@ -443,7 +488,7 @@ $('mapaTela').onclick = (e) => {
   mundo.irAte(Math.floor((e.clientX - r.left) / vistaMapa.e + vistaMapa.x0), Math.floor((e.clientY - r.top) / vistaMapa.e));
 };
 
-const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', cozinha: '#d98c6a', banheiro: '#8fd6ea', sala: '#d0965d', bar: '#a8593f' };
+const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', cozinha: '#d98c6a', sala: '#d0965d', bar: '#a8593f' };
 
 function renderMapa() {
   const ver = mapaLigado && emCasa() && !!mundo?.planta && !decoracao;
