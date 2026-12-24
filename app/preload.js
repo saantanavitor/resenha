@@ -11,10 +11,11 @@ contextBridge.exposeInMainWorld('resenha', {
   // Modelo de IA de supressão de ruído (bytes do .wasm)
   lerModelo: (nome) => ipcRenderer.invoke('ler-modelo', nome),
   abrirLink: (url) => ipcRenderer.send('abrir-link', url),
-  // Som de um único aplicativo para a transmissão
+  // Som de um ou vários aplicativos para a transmissão
   audioApp: {
     disponivel: () => ipcRenderer.invoke('audio-app-disponivel'),
-    iniciar: (hwnd) => ipcRenderer.invoke('audio-app-iniciar', hwnd),
+    listar: () => ipcRenderer.invoke('audio-app-listar'),
+    iniciar: (alvo) => ipcRenderer.invoke('audio-app-iniciar', alvo),
     parar: () => ipcRenderer.send('audio-app-parar'),
     aoDados: (cb) => {
       const ouvinte = (_e, dados) => cb(dados);

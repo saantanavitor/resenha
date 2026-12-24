@@ -463,3 +463,17 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 .tv-painel.cheia.parado .tv-capa { cursor: none; }
 .tv-painel.mini .tv-botoes { gap: 5px; }
 .tv-painel.mini .tv-botoes .btn { padding: 4px 7px; }
+
+/* Escolher os apps com som */
+.som-apps { margin-top: 12px; }
+#somAppsLista { max-height: 24vh; overflow-y: auto; margin-top: 8px; background: var(--bg-1); padding: 4px 12px; }
+#somAppsLista label.check { margin: 8px 0; }
+#somAppsLista img { width: 18px; height: 18px; }
+
+#avNome { margin-bottom: 14px; }
+
+/* Trocar de quarto */
+.lista-quartos { margin-top: 12px; max-height: 50vh; overflow-y: auto; }
+.lista-quartos > div { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--bg-1); margin-bottom: 6px; }
+.lista-quartos span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lista-quartos small { display: block; color: var(--texto-3); }

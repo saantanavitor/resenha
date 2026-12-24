@@ -255,6 +255,16 @@ class Conexao {
         aoBaterem(this, msg.de);
         return;
 
+      case 'troca':
+        aoProporem(this, msg.de);
+        return;
+
+      case 'troca-resposta': {
+        const nome = this.membros.get(msg.de)?.nome || 'A pessoa';
+        toast(msg.aceito ? `${nome} aceitou: vocês trocaram de quarto.` : `${nome} não quis trocar de quarto agora.`, 4000);
+        return;
+      }
+
       case 'liberado':
         if (this === conexaoAtiva() && mundo) {
           mundo.liberado = msg.zona;
@@ -851,6 +861,7 @@ $('btnTransmitir').onclick = async () => {
   if (!chamada) return;
   if (chamada.rtc.tela) { chamada.rtc.pararTransmissao(); return; }
   fonteSel = null;
+  appsComSom = null;
   $('fontesOk').disabled = true;
   $('fonteQualidade').value = prefs.get('qualidade', '720p60');
   $('modalFontes').hidden = false;
@@ -877,23 +888,50 @@ function escolherFonteUI(f) {
   $('fontesOk').disabled = false;
   // Janela escolhida: o som padrão passa a ser só o daquele app.
   const modo = prefs.get('somModo', 'app');
-  if (f.tipo === 'janela') {
+  if (f.tipo === 'janela' && $('fonteSom').value !== 'apps') {
     $('fonteSom').value = modo === 'nenhum' ? 'nenhum' : audioAppDisponivel && modo === 'app' ? `app:${hwndDe(f.id)}` : 'sistema';
   }
   renderFontes();
+  renderSomApps();
 }
 
-// Opções: sem som, PC inteiro (menos o Resenha) ou só o som de um app aberto.
+// Apps que ficam de fora no modo "escolher" (nome do .exe). Vale também para os que abrirem depois.
+let appsComSom = null;
+const appsFora = () => prefs.get('somFora', ['discord.exe']);
+
+async function renderSomApps() {
+  const escolher = $('fonteSom').value === 'apps';
+  $('somApps').hidden = !escolher;
+  if (!escolher) return;
+  if (!appsComSom) {
+    $('somAppsLista').replaceChildren(h('p', { class: 'dica' }, 'Procurando apps…'));
+    appsComSom = await window.resenha.audioApp.listar();
+  }
+  const fora = new Set(appsFora());
+  $('somAppsLista').replaceChildren(...(appsComSom.length ? appsComSom.map((a) => h('label', { class: 'check', title: a.exe },
+    h('input', { type: 'checkbox', checked: !fora.has(a.exe), onchange: (e) => {
+      const lista = new Set(appsFora());
+      if (e.target.checked) lista.delete(a.exe); else lista.add(a.exe);
+      prefs.set('somFora', [...lista]);
+    } }),
+    a.icone ? h('img', { src: a.icone, alt: '' }) : '', a.nome)) : [h('p', { class: 'dica' }, 'Nenhum app com som aberto agora. O que abrir depois entra na transmissão.')]));
+}
+$('fonteSom').onchange = renderSomApps;
+
+// Opções: sem som, PC inteiro (menos o Resenha), os apps escolhidos ou só o som de um app aberto.
 function renderOpcoesSom() {
   const atual = $('fonteSom').value;
   const janelas = fontes.filter((f) => f.tipo === 'janela');
   $('fonteSom').replaceChildren(
     h('option', { value: 'nenhum' }, 'Sem som'),
     ...(audioAppDisponivel ? janelas.map((f) => h('option', { value: `app:${hwndDe(f.id)}` }, `Só o som de: ${f.nome}`)) : []),
+    audioAppDisponivel ? h('option', { value: 'apps' }, 'Escolher os apps com som…') : '',
     h('option', { value: 'sistema' }, 'Todo o som do PC (inclui Discord, música…)'),
   );
   $('fonteSom').value = [...$('fonteSom').options].some((o) => o.value === atual) ? atual
-    : prefs.get('somModo', 'app') === 'nenhum' ? 'nenhum' : 'sistema';
+    : prefs.get('somModo', 'app') === 'nenhum' ? 'nenhum'
+      : prefs.get('somModo', 'app') === 'apps' && audioAppDisponivel ? 'apps' : 'sistema';
+  renderSomApps();
 }
 
 for (const b of document.querySelectorAll('[data-fonte]')) {
@@ -904,7 +942,7 @@ $('fontesOk').onclick = async () => {
   if (!fonteSel || !chamada) return;
   const qualidade = $('fonteQualidade').value;
   const valorSom = $('fonteSom').value;
-  const som = valorSom.startsWith('app:') ? { modo: 'app', hwnd: valorSom.slice(4) } : { modo: valorSom };
+  const som = valorSom.startsWith('app:') ? { modo: 'app', hwnd: valorSom.slice(4) } : { modo: valorSom, fora: appsFora() };
   prefs.set('qualidade', qualidade);
   prefs.set('somModo', som.modo);
   $('modalFontes').hidden = true;
@@ -1317,7 +1355,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalMesa', 'modalGeladeira', 'modalViolao']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao']) $(id).hidden = true;
   fecharSinuca();
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;

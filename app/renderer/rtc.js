@@ -475,7 +475,7 @@ class Chamada {
 
   // ── Transmitir tela ────────────────────────────────────────────────────────
 
-  // som: { modo: 'nenhum' | 'sistema' | 'app', hwnd }
+  // som: { modo: 'nenhum' | 'sistema' | 'app' | 'apps', hwnd, fora }
   async transmitir(fonteId, som, qualidade) {
     if (!this.canal) throw new Error('Entre em casa para transmitir.');
     this.pararTransmissao(false);
@@ -498,9 +498,9 @@ class Chamada {
         : false,
     });
 
-    if (som.modo === 'app') {
+    if (som.modo === 'app' || som.modo === 'apps') {
       try {
-        this.audioApp = await AudioDeApp.iniciar(som.hwnd);
+        this.audioApp = await AudioDeApp.iniciar(som.modo === 'app' ? { hwnd: som.hwnd } : { fora: som.fora });
         stream.addTrack(this.audioApp.faixa);
       } catch (e) {
         stream.getTracks().forEach((t) => t.stop());
@@ -846,12 +846,12 @@ class RelayVoz {
   }
 }
 
-// ── Áudio de um único aplicativo ─────────────────────────────────────────────
-// O processo principal roda um ajudante nativo (Windows Process Loopback) que captura
-// só o som do app escolhido e manda PCM 16-bit estéreo 48 kHz; aqui ele vira uma faixa.
+// ── Áudio de um ou vários aplicativos ────────────────────────────────────────
+// O processo principal roda um ajudante nativo (Windows Process Loopback) que captura só o
+// som do app escolhido ({ hwnd }) ou de todos menos alguns ({ fora: ['discord.exe'] }) e manda PCM 16-bit estéreo 48 kHz; aqui ele vira uma faixa.
 const AudioDeApp = {
-  async iniciar(hwnd) {
-    const r = await window.resenha.audioApp.iniciar(hwnd);
+  async iniciar(alvo) {
+    const r = await window.resenha.audioApp.iniciar(alvo);
     if (!r.ok) throw new Error(r.erro || 'Não foi possível capturar o som do aplicativo.');
     const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
     await ctx.audioWorklet.addModule('pcm-worklet.js');

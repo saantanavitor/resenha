@@ -1,7 +1,7 @@
 // Processo principal do Resenha: janela, seletor de tela e permissões.
 const { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -140,7 +140,7 @@ ipcMain.handle('escolher-fonte', (_e, escolha) => {
   fonteEscolhida = escolha && typeof escolha.id === 'string' ? { id: escolha.id, audio: !!escolha.audio } : null;
 });
 
-// ── Som de um único aplicativo (ajudante nativo, Windows 10 2004+) ───────────
+// ── Som de um ou vários aplicativos (ajudante nativo, Windows 10 2004+) ───────────
 const AJUDANTE_AUDIO = app.isPackaged
   ? path.join(process.resourcesPath, 'audio-app.exe')
   : path.join(__dirname, 'native', 'bin', 'audio-app.exe');
@@ -160,19 +160,45 @@ function pararCapturaApp() {
 
 ipcMain.handle('audio-app-disponivel', () => audioDeAppDisponivel());
 
-ipcMain.handle('audio-app-iniciar', (e, hwnd) => {
+// Apps com som aberto agora, um por .exe, sem o próprio Resenha.
+const EU_EXE = path.basename(process.execPath).toLowerCase();
+ipcMain.handle('audio-app-listar', async () => {
+  if (!audioDeAppDisponivel()) return [];
+  const texto = await new Promise((resolve) => {
+    execFile(AJUDANTE_AUDIO, ['--lista'], { windowsHide: true, timeout: 5000, encoding: 'utf8' }, (_erro, saida) => resolve(saida || ''));
+  });
+  const apps = new Map();
+  for (const linha of texto.split('\n')) {
+    const [caminho, descricao] = linha.trim().split('\t');
+    if (!caminho) continue;
+    const exe = path.basename(caminho).toLowerCase();
+    if (exe !== EU_EXE && !apps.has(exe)) apps.set(exe, { exe, caminho, nome: descricao || path.basename(caminho) });
+  }
+  const lista = await Promise.all([...apps.values()].map(async ({ exe, caminho, nome }) => {
+    const icone = await app.getFileIcon(caminho, { size: 'normal' }).then((i) => i.toDataURL()).catch(() => null);
+    return { exe, nome, icone };
+  }));
+  return lista.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+});
+
+ipcMain.handle('audio-app-iniciar', (e, alvo) => {
   pararCapturaApp();
   if (!audioDeAppDisponivel()) return { ok: false, erro: 'Captura do som de um app precisa do Windows 10 (2004) ou mais novo.' };
-  if (!/^\d+$/.test(String(hwnd))) return { ok: false, erro: 'Janela inválida.' };
+  let args;
+  if (Array.isArray(alvo?.fora)) {
+    const nomes = alvo.fora.filter((n) => typeof n === 'string' && /^[^\\/:*?"<>|]{1,200}$/.test(n)).slice(0, 100);
+    args = [...new Set([...nomes, EU_EXE])].flatMap((n) => ['--fora', n]);
+  } else if (/^\d+$/.test(String(alvo?.hwnd))) args = ['--hwnd', String(alvo.hwnd)];
+  else return { ok: false, erro: 'Janela inválida.' };
   return new Promise((resolve) => {
-    const proc = spawn(AJUDANTE_AUDIO, ['--hwnd', String(hwnd)], { windowsHide: true });
+    const proc = spawn(AJUDANTE_AUDIO, args, { windowsHide: true });
     capturaApp = proc;
     let respondeu = false;
     const responder = (r) => { if (!respondeu) { respondeu = true; resolve(r); } };
     proc.stderr.on('data', (d) => {
       const texto = String(d);
       if (texto.includes('ok')) responder({ ok: true });
-      else if (texto.includes('erro')) responder({ ok: false, erro: 'Não deu para capturar o som desse app (' + texto.trim() + ').' });
+      else if (texto.includes('erro')) responder({ ok: false, erro: 'Não deu para capturar o som dos apps (' + texto.trim() + ').' });
     });
     proc.stdout.on('data', (dados) => {
       if (capturaApp === proc && !e.sender.isDestroyed()) e.sender.send('audio-app-dados', dados);

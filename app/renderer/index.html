@@ -147,6 +147,8 @@
 <div class="modal" id="modalAvatar" hidden>
   <div class="modal-caixa larga av-caixa">
     <h2>Meu visual</h2>
+    <label for="avNome">Apelido</label>
+    <input id="avNome" maxlength="24" autocomplete="off" spellcheck="false">
     <div class="av-editor">
       <div class="av-previa"><canvas id="avPrevia" width="48" height="60" title="Arraste para girar"></canvas>
         <div class="av-giro"><button id="avEsq" title="Girar para a esquerda" aria-label="Girar para a esquerda">‹</button><span id="avLado"></span><button id="avDir" title="Girar para a direita" aria-label="Girar para a direita">›</button></div>
@@ -157,6 +159,16 @@
       </div>
     </div>
     <div class="modal-acoes"><button class="btn secundario" id="avCancelar">Cancelar</button><button class="btn" id="avSalvar">Salvar</button></div>
+  </div>
+</div>
+
+<!-- Modal: trocar de quarto -->
+<div class="modal" id="modalQuarto" hidden>
+  <div class="modal-caixa">
+    <h2>Trocar de quarto</h2>
+    <p class="dica">Sua decoração e sua mesa gamer vão junto.</p>
+    <div class="lista-quartos" id="listaQuartos"></div>
+    <div class="modal-acoes"><button class="btn" id="quartoFechar">Fechar</button></div>
   </div>
 </div>
 
@@ -258,6 +270,10 @@
         <option value="1080p30">1080p · 30 fps</option>
         <option value="1080p60">1080p · 60 fps</option>
       </select>
+    </div>
+    <div id="somApps" class="som-apps" hidden>
+      <p class="dica">Desmarque quem deve ficar de fora da transmissão. Você continua ouvindo tudo. Um app que abrir depois também entra, e as vozes do Resenha nunca vão.</p>
+      <div id="somAppsLista"></div>
     </div>
     <div class="modal-acoes">
       <button class="btn secundario" id="fontesCancelar">Cancelar</button>

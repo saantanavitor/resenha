@@ -67,12 +67,17 @@ function sincronizarMundo(c) {
 }
 
 function aoMudarQuartos(c, zerar = false) {
+  // Mudei de quarto com a decoração aberta: ela era do quarto antigo.
+  if (decoracao?.conexao === c && meuQuarto(c)?.n !== decoracao.n) fecharDecoracao();
   if (zerar) mundo.pessoas.clear();
   const quartos = decoracao?.conexao === c
     ? c.quartos.map((q) => (q.dono === c.eu ? { ...q, decor: decoracao.decor } : q))
     : c.quartos;
   const antes = !zerar && mundo.plantaDe === c ? mundo.planta : null;
+  const dono = (p) => p?.porId.get(mundo.liberado)?.dono;
+  const donoAntes = dono(antes);
   mundo.setQuartos(quartos);
+  if (antes && donoAntes !== dono(mundo.planta)) mundo.liberado = null; // o quarto liberado mudou de dono
   mundo.plantaDe = c;
   // A casa cresceu: muda todo mundo de lugar já, sem esperar o servidor confirmar.
   if (antes && antes.qx !== mundo.planta.qx) {
@@ -84,6 +89,7 @@ function aoMudarQuartos(c, zerar = false) {
     }
   }
   sincronizarMundo(c);
+  renderTrocaQuarto();
 }
 
 function aoMudarMembro(c, antes, m) {
@@ -242,10 +248,11 @@ $('btnQuarto').onclick = (e) => {
   const q = meuQuarto(c);
   if (!q || !emCasa()) return;
   const r = $('btnQuarto').getBoundingClientRect();
-  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 162 }, [
+  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 196 }, [
     itemMenu('Ir para o meu quarto', () => irAteQuarto(q.n)),
     itemMenu('Decorar o quarto', () => abrirDecoracao()),
     itemMenu('Personalizar minha mesa gamer', () => abrirMesa()),
+    itemMenu('Trocar de quarto', () => abrirTrocaQuarto()),
     itemMenu(q.trancado ? 'Destrancar a porta' : 'Trancar a porta', () => {
       c.enviar({ type: 'quarto-trancar', trancado: !q.trancado });
       toast(q.trancado ? 'Porta destrancada.' : 'Porta trancada. Quem quiser entrar precisa bater.');
@@ -339,6 +346,54 @@ function aoBaterem(c, id) {
       h('button', { class: 'btn small secundario', onclick: () => aviso.remove() }, 'Agora não')));
   document.body.append(aviso);
   setTimeout(() => aviso.remove(), 30000);
+}
+
+// ── Trocar de quarto ─────────────────────────────────────────────────────────
+
+function abrirTrocaQuarto() {
+  $('modalQuarto').hidden = false;
+  renderTrocaQuarto();
+}
+$('quartoFechar').onclick = () => { $('modalQuarto').hidden = true; };
+
+const lugarDoQuarto = (n) => `${(n >> 1) + 1}º da fileira ${n % 2 ? 'de baixo' : 'de cima'}`;
+
+function renderTrocaQuarto() {
+  const c = conexaoAtiva();
+  if ($('modalQuarto').hidden || !c || !mundo.planta) return;
+  const linha = (k, nome, botao) => h('div', {}, h('span', {}, nome, h('small', {}, lugarDoQuarto(k.n))), botao);
+  const quartos = mundo.planta.comodos.filter((k) => k.n != null).sort((a, b) => !!a.dono - !!b.dono || a.n - b.n);
+  // Casa cheia: dá para abrir um quarto novo no fim do corredor.
+  if (quartos.every((k) => k.dono)) quartos.unshift({ n: quartos.length, novo: true }, { n: quartos.length + 1, novo: true });
+  $('listaQuartos').replaceChildren(...quartos.map((k) => {
+    if (k.dono === c.eu) return linha(k, 'Seu quarto', '');
+    if (!k.dono) {
+      return linha(k, k.novo ? 'Quarto novo' : 'Quarto vago', h('button', { class: 'btn small', onclick: () => {
+        c.enviar({ type: 'quarto-mudar', n: k.n });
+        $('modalQuarto').hidden = true;
+      } }, 'Mudar para cá'));
+    }
+    const m = c.membros.get(k.dono);
+    return linha(k, k.nome, h('button', { class: 'btn small secundario', disabled: !m?.online, title: m?.online ? null : 'Só dá para propor a quem está online', onclick: (e) => {
+      c.enviar({ type: 'quarto-propor', membro: k.dono });
+      e.target.disabled = true;
+      e.target.textContent = 'Proposta enviada';
+    } }, m?.online ? 'Propor troca' : 'Offline'));
+  }));
+}
+
+function aoProporem(c, id) {
+  const nome = c.membros.get(id)?.nome || 'Alguém';
+  document.querySelector('.proposta')?.remove();
+  window.resenha.alertar();
+  const responder = (aceito) => { c.enviar({ type: 'quarto-responder', de: id, aceito }); aviso.remove(); };
+  const aviso = h('div', { class: 'batida proposta painel-jogo', role: 'alert' },
+    h('b', {}, `${nome} quer trocar de quarto com você`),
+    h('div', { class: 'linha' },
+      h('button', { class: 'btn small', onclick: () => responder(true) }, 'Trocar'),
+      h('button', { class: 'btn small secundario', onclick: () => responder(false) }, 'Agora não')));
+  document.body.append(aviso);
+  setTimeout(() => aviso.remove(), 60000);
 }
 
 // ── Painel lateral: moradores e chat ─────────────────────────────────────────
@@ -894,6 +949,7 @@ function abrirAvatar() {
   const eu = c?.membros.get(c.eu);
   if (!eu) return;
   visual = { ...Casa.limparAvatar(avatarDe(eu)) };
+  $('avNome').value = eu.nome;
   ladoPrevia = 0;
   $('modalAvatar').hidden = false;
   renderVisual();
@@ -943,7 +999,14 @@ $('avSorte').onclick = () => {
 };
 $('avCancelar').onclick = () => { $('modalAvatar').hidden = true; };
 $('avSalvar').onclick = () => {
-  conexaoAtiva()?.enviar({ type: 'avatar', avatar: visual });
+  const c = conexaoAtiva();
+  const nome = $('avNome').value.trim();
+  if (!nome) return toast('Escolha um apelido.');
+  c?.enviar({ type: 'avatar', avatar: visual });
+  if (nome !== c?.membros.get(c.eu)?.nome) {
+    c?.enviar({ type: 'apelido', nome });
+    prefs.set('apelido', nome);
+  }
   $('modalAvatar').hidden = true;
 };
 

@@ -261,6 +261,56 @@ export class Grupo extends DurableObject {
     }
   }
 
+  // Muda moradores de quarto: trocas = [[membro, quarto novo], ...]. Decoração, mesa e
+  // tranca vão junto; móvel que ficaria na frente da porta vai para o lugar livre mais perto.
+  mudarQuartos(trocas) {
+    this.plantaAntes = this.planta();
+    const saiu = trocas.map(([id]) => 'q' + this.quartoDe(id));
+    for (const [id, n] of trocas) {
+      const m = this.sql.exec('SELECT quarto, decor, mesa FROM membros WHERE id = ?', id).toArray()[0];
+      const decor = this.adaptarDecor(n, m.decor ? JSON.parse(m.decor) : Casa.decorPadrao(m.quarto));
+      const mesa = Casa.limparMesa(m.quarto, m.mesa ? JSON.parse(m.mesa) : null);
+      this.sql.exec('UPDATE membros SET quarto = ?, decor = ?, mesa = ? WHERE id = ?', n, JSON.stringify(decor), JSON.stringify(mesa), id);
+    }
+    const zonas = new Map();
+    for (const s of this.ctx.getWebSockets()) {
+      const a = s.deserializeAttachment();
+      if (a.casa) zonas.set(s, Casa.zonaEm(this.plantaAntes, a.casa.x, a.casa.y));
+      const mudei = trocas.some(([id]) => id === a.membro);
+      if (!saiu.includes(a.liberado) && !(mudei && a.troca)) continue;
+      if (saiu.includes(a.liberado)) a.liberado = null;
+      if (mudei) a.troca = null;
+      s.serializeAttachment(a);
+    }
+    this.enviarQuartos();
+    // Quem mudou e estava num dos quartos aparece no quarto novo.
+    for (const [id, n] of trocas) {
+      for (const s of this.ctx.getWebSockets(id)) {
+        if (saiu.includes(zonas.get(s))) this.moverPara(s, s.deserializeAttachment(), Casa.inicio(this.planta(), n));
+      }
+    }
+  }
+
+  adaptarDecor(n, decor) {
+    const itens = [];
+    const QW = 8;
+    const QH = 7;
+    for (const i of decor.itens) {
+      if (Casa.cabe(n, itens, i)) { itens.push(i); continue; }
+      const vagas = [];
+      const parede = i.y === -1;
+      for (let y = parede ? -1 : 0; y < (parede ? 0 : QH); y++) for (let x = 0; x < QW; x++) {
+        const novo = { ...i, x, y };
+        // Espera os outros móveis: não pode tomar o lugar de quem ainda vem na lista.
+        if (Casa.cabe(n, [...itens, ...decor.itens.filter((o) => o !== i && !itens.includes(o))], novo)) vagas.push(novo);
+      }
+      const longe = (v) => Math.abs(v.x - i.x) + Math.abs(v.y - i.y);
+      vagas.sort((a, b) => longe(a) - longe(b));
+      if (vagas.length) itens.push(vagas[0]);
+    }
+    return Casa.limparDecor(n, { ...decor, itens });
+  }
+
   quartoDe(membroId) {
     return this.sql.exec('SELECT quarto FROM membros WHERE id = ?', membroId).toArray()[0]?.quarto ?? 0;
   }
@@ -590,6 +640,46 @@ export class Grupo extends DurableObject {
       case 'sinuca':
         this.jogarSinuca(att, msg, negar);
         return;
+
+      case 'apelido': {
+        const nome = limpar(msg.nome, 24);
+        if (!nome) return negar('Escolha um apelido.');
+        this.sql.exec('UPDATE membros SET nome = ? WHERE id = ?', nome, eu);
+        this.enviarQuartos(); // o nome aparece no quarto e na mesa
+        this.broadcastEstado(eu);
+        return;
+      }
+
+      case 'quarto-mudar': { // para um quarto vago; com a casa cheia, para um dos dois no fim do corredor
+        const quartos = this.planta().comodos.filter((k) => k.n != null);
+        const vagos = quartos.filter((k) => !k.dono).map((k) => k.n);
+        if (!vagos.length) vagos.push(quartos.length, quartos.length + 1);
+        if (!vagos.includes(msg.n)) return negar('Esse quarto não está mais vago.');
+        this.mudarQuartos([[eu, msg.n]]);
+        return;
+      }
+
+      case 'quarto-propor': {
+        const alvos = msg.membro === eu ? [] : this.ctx.getWebSockets(String(msg.membro)).filter((s) => s.readyState === WebSocket.OPEN);
+        if (!alvos.length) return negar('Essa pessoa não está online para aceitar a troca.');
+        for (const s of alvos) {
+          s.serializeAttachment({ ...s.deserializeAttachment(), troca: eu });
+          s.send(JSON.stringify({ type: 'troca', de: eu }));
+        }
+        return;
+      }
+
+      case 'quarto-responder': { // só vale para a última proposta que recebi
+        const de = att.troca;
+        if (!de || de !== msg.de) return negar('Essa proposta não vale mais.');
+        att.troca = null;
+        ws.serializeAttachment(att);
+        if (msg.aceito && this.sql.exec('SELECT 1 FROM membros WHERE id = ?', de).toArray().length) {
+          this.mudarQuartos([[eu, this.quartoDe(de)], [de, this.quartoDe(eu)]]);
+        }
+        for (const s of this.ctx.getWebSockets(de)) s.send(JSON.stringify({ type: 'troca-resposta', de: eu, aceito: !!msg.aceito }));
+        return;
+      }
 
       case 'quarto-trancar':
         this.sql.exec('UPDATE membros SET trancado = ? WHERE id = ?', msg.trancado ? 1 : 0, eu);

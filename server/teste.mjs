@@ -53,6 +53,48 @@ assert.equal((await b.espera('m')).x, Casa.inicio(a.planta, 0).x - 1);
 a.enviar({ type: 'm', x: 5, y: 12, d: 0 });
 assert.equal((await a.espera('m', (m) => m.volta)).x, a.pos.x);
 
+// Apelido novo aparece para os outros e no quarto
+a.enviar({ type: 'apelido', nome: 'Aninha' });
+await b.espera('membro', (m) => m.membro.id === a.id && m.membro.nome === 'Aninha');
+await b.espera('quartos', (m) => m.quartos.some((q) => q.dono === a.id && q.nome === 'Aninha'));
+
+// Quarto: mudar para um vago, recusar ocupado, trocar só com o aceite do outro
+const donoDe = (m, n) => m.quartos.find((q) => q.n === n)?.dono;
+a.enviar({ type: 'quarto-mudar', n: 1 });
+assert.match((await a.espera('erro')).mensagem, /vago/);
+a.enviar({ type: 'quarto-mudar', n: 3 });
+let q3 = await b.espera('quartos', (m) => donoDe(m, 3) === a.id);
+assert.equal(q3.quartos.find((q) => q.n === 3).decor.itens.length, Casa.decorPadrao(0).itens.length, 'a decoração vai junto');
+assert.deepEqual(Casa.zonaEm(a.planta, ...(({ x, y }) => [x, y])(await a.espera('m', (m) => m.volta && Casa.zonaEm(a.planta, m.x, m.y) === 'q3'))), 'q3');
+b.enviar({ type: 'quarto-responder', de: a.id, aceito: true });
+assert.match((await b.espera('erro')).mensagem, /não vale/);
+a.enviar({ type: 'quarto-propor', membro: b.id });
+assert.equal((await b.espera('troca')).de, a.id);
+b.enviar({ type: 'quarto-responder', de: a.id, aceito: true });
+await a.espera('quartos', (m) => donoDe(m, 1) === a.id && donoDe(m, 3) === b.id);
+assert.equal((await a.espera('troca-resposta')).aceito, true);
+// De volta ao começo para o resto do teste
+a.enviar({ type: 'quarto-mudar', n: 0 });
+await a.espera('quartos', (m) => donoDe(m, 0) === a.id);
+b.enviar({ type: 'quarto-mudar', n: 1 });
+await a.espera('quartos', (m) => donoDe(m, 1) === b.id && donoDe(m, 0) === a.id);
+await new Promise((r) => setTimeout(r, 300));
+a.pos = Casa.inicio(a.planta, 0);
+b.pos = Casa.inicio(b.planta, 1);
+a.msgs.length = b.msgs.length = 0;
+
+// Casa cheia: abre um quarto novo no fim do corredor; mais longe que isso, não
+const cheia = await api('grupos', { nome: 'M0', nomeGrupo: 'Cheia' });
+const m0 = new Cliente(cheia);
+await m0.espera('init');
+for (let i = 1; i < 4; i++) await api('entrar', { nome: 'M' + i, convite: cheia.convite });
+await m0.espera('quartos', (m) => m.quartos.length === 4);
+m0.enviar({ type: 'quarto-mudar', n: 6 });
+assert.match((await m0.espera('erro')).mensagem, /vago/);
+m0.enviar({ type: 'quarto-mudar', n: 5 });
+await m0.espera('quartos', (m) => donoDe(m, 5) === m0.id);
+m0.ws.close();
+
 // Quarto trancado: não entra sem o dono deixar
 a.enviar({ type: 'quarto-trancar', trancado: true });
 await b.espera('quartos', (m) => m.quartos[0].trancado);
