@@ -4,6 +4,11 @@ name: Avisar no Discord
 on:
   release:
     types: [published]
+  workflow_dispatch: # anunciar uma versão que já saiu
+    inputs:
+      versao:
+        description: Tag da versão, como v2.4.0
+        required: true
 permissions:
   contents: read
 jobs:

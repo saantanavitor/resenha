@@ -9,14 +9,23 @@ const canal = (process.env.DISCORD_CANAL || '').trim().replace(/^#/, '').toLower
 if (!token) throw new Error('Falta o segredo DISCORD_TOKEN no repositório.');
 if (!canal) throw new Error('Falta a variável DISCORD_CANAL (nome do canal) no repositório.');
 
-const { release } = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+const evento = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+const antiga = !evento.release; // pedido à mão: anuncia de novo a versão escolhida
+const release = evento.release || await buscar(evento.inputs.versao);
+
+async function buscar(versao) {
+  const r = await fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/releases/tags/${encodeURIComponent(versao)}`);
+  if (!r.ok) throw new Error(`Não achei a versão ${versao}: ${r.status}`);
+  return r.json();
+}
+
 const notas = (release.body || '').trim();
 const LIMITE = 3500; // o Discord aceita até 4096 na descrição
 
 const corpo = {
   allowed_mentions: { parse: [] }, // as notas nunca marcam ninguém
   embeds: [{
-    title: `${release.name || release.tag_name} saiu!`,
+    title: antiga ? `Novidades do ${release.name || release.tag_name}` : `${release.name || release.tag_name} saiu!`,
     url: release.html_url,
     description: `${notas.length > LIMITE ? notas.slice(0, LIMITE) + '…' : notas}\n\n**Já tem o app?** Feche e abra o Resenha para atualizar.\n**Ainda não tem?** [Baixe aqui](${SITE}).`,
     color: 0xf2b63d,
