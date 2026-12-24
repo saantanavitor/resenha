@@ -1,4 +1,4 @@
-# O bar, ao lado da sala: balcão, prateleira, jukebox, e o que se pede nele.
+# O bar, na sala de jogos: balcão, prateleira, jukebox, e o que se pede nele.
 # Importado por render.py; os sprites entram na mesma folha dos móveis.
 from moveis import T, item
 from pets import mao
@@ -87,15 +87,6 @@ def _(m):
     for z in (4, 20):
         m.cil(16, 16, z, 11.4, 2, 'metal')
     m.caixa(14.5, 3, 12, 3, 3, 2, 'ouro')
-
-
-@item('pista', 3, 3, semsombra=1)
-def _(m):
-    m.caixa(1, 1, 0, 94, 94, .2, 'preto')
-    cores = ('roxo', 'ciano', 'rosa', 'azul', 'laranja')
-    for y in range(6):
-        for x in range(6):
-            m.caixa(3 + x * 15, 3 + y * 15, .2, 14, 14, .2, cores[(x * 2 + y * 3) % 5])
 
 
 # ── O que se pede no balcão ──────────────────────────────────────────────────

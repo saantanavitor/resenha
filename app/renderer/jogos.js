@@ -488,7 +488,7 @@ $('mapaTela').onclick = (e) => {
   mundo.irAte(Math.floor((e.clientX - r.left) / vistaMapa.e + vistaMapa.x0), Math.floor((e.clientY - r.top) / vistaMapa.e));
 };
 
-const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', cozinha: '#d98c6a', sala: '#d0965d', bar: '#a8593f' };
+const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', reuniao: '#5b7fb0', sala: '#d0965d' };
 
 function renderMapa() {
   const ver = mapaLigado && emCasa() && !!mundo?.planta && !decoracao;

@@ -19,6 +19,7 @@ import bar  # noqa: E402,F401 (o bar)
 import gente  # noqa: E402
 import lan  # noqa: E402,F401 (peças da mesa gamer)
 import pets  # noqa: E402,F401 (bichos e comidas)
+import reuniao  # noqa: E402,F401 (sala de reuniões)
 import quarto  # noqa: E402,F401 (registra mais móveis)
 from moveis import ITENS, Malha, T  # noqa: E402
 

@@ -19,7 +19,7 @@ O app se atualiza sozinho quando sai uma versão nova.
 - **Quartos**: cada morador ganha um. Dá para decorar (móveis, tapetes, parede e piso), trancar a
   porta e pôr gente para fora. Quarto trancado fica no escuro para quem está fora; para entrar,
   bate-se na porta com **E**.
-- **Áreas comuns**: sala, bar, cozinha, sala de jogos, cinema e quintal. Em cômodo fechado
+- **Áreas comuns**: sala, sala de jogos com bar, sala de reuniões, cinema e quintal. Em cômodo fechado
   todos se ouvem; no corredor e no quintal a voz diminui com a distância.
 - **TV**: todo cômodo com uma TV (e a jukebox do bar) toca vídeos do YouTube com fila, sincronizados para quem
   está ali. O volume é de cada um. Sem ninguém no cômodo, o vídeo pausa sozinho.

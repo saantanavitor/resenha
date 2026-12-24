@@ -678,23 +678,19 @@ class Mundo {
       piso(k.piso, meio[0], k.y * T, meio[1], k.h * T);
     }
     for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (k.id === 'corredor' ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
-    parede('par_tijolo', 0, 13.5 * T, (p.largura - 0.5) * T, 25 * T);
+    parede('par_tijolo', 0, 13.5 * T, (p.fimBaixo + 0.5) * T, 25 * T);
+    if (p.fimBaixo < p.largura - 1) parede('par_tijolo', 0, p.fimBaixo * T + 22, (p.largura - 0.5) * T, 16 * T); // embaixo a casa é mais curta
     for (const k of casa) if (k.porta) piso('pis_madeira', k.porta.x * T, k.porta.y * T, k.porta.w * T, 2 * T);
     // Paredes em pé: as de cima e as de baixo do corredor
     const xs = new Set(casa.filter((k) => k.porta).flatMap((k) => [`${k.x - 1},${k.y}`, `${k.x + k.w},${k.y}`]));
     const s = Pixel.itens.par_tijolo;
-    // Ponta de uma parede em pé: a face que olha para quem joga, com base em y
-    const ponta = (x, y) => g.drawImage(Pixel.folha(), s.x, s.y + 10, 12, s.h - 10, x * T + 10, y - 54, 12, 54);
-    const passagens = new Map(casa.filter((k) => k.passagem).map((k) => [k.passagem.x, k.passagem]));
     for (const chave of xs) {
       const [x, y] = chave.split(',').map(Number);
-      const vao = y < 10 && passagens.get(x);
-      if (vao) { coluna(x, 0, vao.y * T - 54); ponta(x, vao.y * T); } // só até onde a passagem começa
-      else if (y < 10) coluna(x, 0, 298);
+      if (y < 10) coluna(x, 0, 298);
       else coluna(x, 448, 746);
     }
-    coluna(p.largura - 1, 0, 746);
-    ponta(13, 352);
+    coluna(p.largura - 1, 0, 16 * T - 54);
+    g.drawImage(Pixel.folha(), s.x, s.y + 10, 12, s.h - 10, 13 * T + 10, 298, 12, 54);
 
     // Itens chatos e de parede entram direto; o resto é ordenado por profundidade.
     this.objetos = [];
@@ -724,7 +720,7 @@ class Mundo {
     for (let x = 1; x <= 12; x++) { cerca('cerca', x, 1); cerca('cerca', x, 24); }
     for (let y = 1; y <= 24; y++) cerca('cerca_v', 0, y);
     // Árvores fora da casa
-    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 28], [22, 29], [37, 28], [51, 29], [64, 28], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
+    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 28], [22, 29], [37, 28], [51, 29], [64, 28], [(p.fimBaixo + p.largura) >> 1, 21], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
     this.base = c;
     this.grama = null;
   }
@@ -910,12 +906,14 @@ class Mundo {
     const hora = new Date().getHours() + new Date().getMinutes() / 60;
     const forca = hora >= 19 || hora < 5 ? 0.45 : hora >= 17.5 ? (hora - 17.5) * 0.3 : hora < 6.5 ? (6.5 - hora) * 0.3 : 0;
     if (!forca) return;
-    const x1 = 13 * 32 + 10;
-    const x2 = (this.planta.largura - 1) * 32 + 22;
     g.fillStyle = `rgba(24,18,74,${forca})`;
     g.beginPath();
     g.rect(ox, oy, w + 1, h + 1);
-    g.rect(x1, 0, x2 - x1, 800);
+    // A casa por dentro, rente às paredes: [x0, x1, y0, y1]
+    const cima = (this.planta.largura - 1) * 32;
+    const baixo = this.planta.fimBaixo * 32;
+    for (const [x0, x1, y0, y1] of [[426, cima + 22, 0, 352], [432, cima + 22, 352, 448], [426, cima + 22, 448, 458], [426, cima + 16, 458, 512],
+      [426, baixo + 22, 512, 746], [432, baixo + 16, 746, 800]]) g.rect(x0, y0, x1 - x0, y1 - y0);
     g.fill('evenodd');
   }
 
@@ -1002,7 +1000,7 @@ class Mundo {
     }
 
     // Notas saindo da jukebox enquanto toca
-    if (this.tocando?.has('bar')) {
+    if (this.tocando?.has('jogos')) {
       const j = this.planta.itens.find((i) => i.t === 'jukebox');
       for (let k = 0; k < 3; k++) {
         const t = (agora / 2400 + k / 3) % 1;
