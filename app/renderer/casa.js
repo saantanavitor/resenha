@@ -286,7 +286,7 @@ globalThis.Casa = (() => {
     const m = MOVEIS[novo.t];
     if (!m || !(m.q || padraoComum(c).some((i) => i.t === novo.t))) return false;
     if (!Number.isInteger(m.onde === 'parede' ? novo.x * 2 : novo.x)) return false;
-    return cabeEm({ w: c.w, h: c.h, px: c.porta.x - c.x, pw: c.porta.w, embaixo: c.y > 10 }, [...c.fixos, ...itens], novo);
+    return [c.porta, c.porta2].every((v) => !v || cabeEm({ w: c.w, h: c.h, px: v.x - c.x, pw: v.w, embaixo: c.y > 10 }, [...c.fixos, ...itens], novo));
   }
 
   function limparComum(c, lista) {
@@ -306,11 +306,22 @@ globalThis.Casa = (() => {
     if (!salvo) return padraoComum(c);
     const dif = c.w - salvo.w;
     const ini = c.id === 'jogos' ? LAN_X - c.x : 0; // só a parte das mesas gamer cresce
-    return limparComum(c, salvo.itens.map((i) => {
+    const lista = salvo.itens.map((i) => {
       const lado = (i.x + base(i.t, i.g).w / 2 - ini) / (salvo.w - ini);
       const anda = lado > 2 / 3 ? dif : lado > 1 / 3 ? dif / 2 : 0;
       return { ...i, x: i.x + (MOVEIS[i.t].onde === 'parede' ? anda : Math.round(anda)) };
-    }));
+    });
+    // O que ficou na frente de uma porta nova, ou em cima de outro móvel, vai para o lugar livre mais perto.
+    const ficam = limparComum(c, lista);
+    const igual = (a, b) => a.t === b.t && a.x === b.x && a.y === b.y;
+    for (const i of lista.filter((a) => !ficam.some((b) => igual(a, b)))) {
+      const vagas = [];
+      for (let y = i.y < 0 ? -1 : 0; y < (i.y < 0 ? 0 : c.h); y++) for (let x = 0; x < c.w; x++) if (cabeComum(c, ficam, { ...i, x, y })) vagas.push({ ...i, x, y });
+      const longe = (v) => Math.abs(v.x - i.x) + Math.abs(v.y - i.y);
+      vagas.sort((a, b) => longe(a) - longe(b));
+      if (vagas.length) ficam.push(vagas[0]);
+    }
+    return ficam;
   }
 
   function montar(quartos = [], comuns = {}) {
@@ -327,7 +338,9 @@ globalThis.Casa = (() => {
     const porN = new Map(quartos.map((q) => [q.n, q]));
     const comodos = COMUNS.map((c) => {
       if (c.id === 'corredor') return { ...c, w: largura - 1 - c.x };
-      if (c.id === 'jogos') return { ...c, w: fim + 1 - c.x };
+      if (c.id === 'jogos') { // a segunda porta fica embaixo do meio das mesas gamer
+        return { ...c, w: fim + 1 - c.x, porta2: { ...c.porta, x: Math.floor((LAN_X + fim - c.porta.w) / 2) } };
+      }
       return c.id === 'cinema' ? { ...c, w: larguraCine } : c;
     });
     const arrumaveis = comodos.filter((c) => ARRUMAVEIS.includes(c.id));
@@ -374,7 +387,8 @@ globalThis.Casa = (() => {
     for (const c of comodos) abrir(c, c.x, c.y, c.w, c.h);
     // O vão da porta conta como corredor: só se entra no cômodo ao passar dele.
     const corredor = comodos.find((c) => c.id === 'corredor');
-    for (const c of comodos) if (c.porta) abrir(corredor, c.porta.x, c.porta.y, c.porta.w, 2);
+    const vaos = comodos.flatMap((c) => [c.porta && c, c.porta2 && { ...c, porta: c.porta2 }].filter(Boolean)); // um por porta
+    for (const c of vaos) abrir(corredor, c.porta.x, c.porta.y, c.porta.w, 2);
     for (const i of itens) {
       const m = MOVEIS[i.t];
       if (m.onde || m.livre) continue;
@@ -384,7 +398,7 @@ globalThis.Casa = (() => {
         else solido[y * largura + x] = 1;
       }
     }
-    return { largura, altura: ALTURA, qx, qxBaixo, fimBaixo, mesas, comodos, itens, solido, zona, assento, porId: new Map(comodos.map((c) => [c.id, c])) };
+    return { largura, altura: ALTURA, qx, qxBaixo, fimBaixo, mesas, comodos, vaos, itens, solido, zona, assento, porId: new Map(comodos.map((c) => [c.id, c])) };
   }
 
   const dentro = (p, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < p.largura && y < p.altura;

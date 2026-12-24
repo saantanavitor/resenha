@@ -247,6 +247,19 @@ for (const gente of [1, 6, 12, 22, 50]) {
   }
 }
 
+// As duas portas da sala de jogos: livres, com passagem direta do corredor e sem móvel na frente
+for (const gente of [1, 10, 11, 50]) {
+  const quartos = Array.from({ length: gente }, (_, i) => ({ n: i, dono: 'm' + i, nome: 'M' + i }));
+  const k = Casa.montar(quartos).porId.get('jogos');
+  const noVao = { t: 'puff', x: k.porta2.x + 1 - k.x, y: 6, g: 0, c: 0 }; // salvo antes de a porta existir
+  const p = Casa.montar(quartos, { jogos: { w: k.w, itens: [noVao] } });
+  assert.equal(p.itens.filter((i) => i.comum === 'jogos').length, 1, 'o móvel da frente da porta sumiu');
+  for (const v of [k.porta, k.porta2]) for (let x = v.x; x < v.x + 3; x++) {
+    assert.equal(Casa.caminho(p, { x, y: 11 }, { x, y: 8 }).length, 3, 'porta tapada');
+    assert.ok(!p.itens.some((i) => i.t === 'puff' && i.x === x && i.y === 8));
+  }
+}
+
 // Cinema: uma pessoa por vez escolhe e transmite
 c.ir(29, 17);
 a.ir(30, 17);

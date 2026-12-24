@@ -519,7 +519,7 @@ function renderMapa() {
   for (const k of p.comodos) {
     g.fillStyle = k.dono ? (k.dono === c.eu ? '#e8bd45' : '#a58bb0') : CORES_COMODO[k.id] || '#b9763f';
     g.fillRect((k.x - x0) * e, k.y * e, k.w * e - 0.5, k.h * e);
-    if (k.porta) g.fillRect((k.porta.x - x0) * e, k.porta.y * e, k.porta.w * e, 2 * e);
+    for (const v of [k.porta, k.porta2]) if (v) g.fillRect((v.x - x0) * e, v.y * e, v.w * e, 2 * e);
   }
   g.textAlign = 'center';
   g.textBaseline = 'middle';

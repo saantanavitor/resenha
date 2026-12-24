@@ -554,9 +554,8 @@ class Mundo {
   // As portas abrem para quem chega perto e fecham quando a pessoa passa. Trancada, só abre
   // para quem pode entrar ou já está dentro.
   moverPortas(dt) {
-    this.portas ||= new Map(); // cômodo -> 0 fechada .. 1 aberta
-    for (const k of this.planta.comodos) {
-      if (!k.porta) continue;
+    this.portas ||= new Map(); // "x,y" da porta -> 0 fechada .. 1 aberta
+    for (const k of this.planta.vaos) {
       const { x, y, w } = k.porta;
       const perto = [...this.pessoas.values()].some((p) => {
         if (p.px < x - 0.6 || p.px > x + w - 0.4 || p.py < y - 1.3 || p.py > y + 2.3) return false;
@@ -564,14 +563,14 @@ class Mundo {
         const noVao = p.py > y - 0.9 && p.py < y + 1.9;
         return noVao || Casa.zonaEm(this.planta, p.x, p.y) === k.id || (p.id === this.eu && this.liberado === k.id);
       });
-      const a = this.portas.get(k.id) || 0;
-      this.portas.set(k.id, Math.max(0, Math.min(1, a + (perto ? dt * 5 : -dt * 3))));
+      const a = this.portas.get(`${x},${y}`) || 0;
+      this.portas.set(`${x},${y}`, Math.max(0, Math.min(1, a + (perto ? dt * 5 : -dt * 3))));
     }
   }
 
   desenharFolhas(g, k) {
     const { x, y, w } = k.porta;
-    const a = this.portas?.get(k.id) || 0;
+    const a = this.portas?.get(`${x},${y}`) || 0;
     const dupla = w === 3;
     const sp = Pixel.itens[dupla ? 'folha_dupla' : 'folha_quarto'];
     const base = (y + 2) * 32 + sp.oy;
@@ -690,7 +689,7 @@ class Mundo {
     for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (k.id === 'corredor' ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
     parede('par_tijolo', 0, 13.5 * T, (p.fimBaixo + 0.5) * T, 25 * T);
     if (p.fimBaixo < p.largura - 1) parede('par_tijolo', 0, p.fimBaixo * T + 22, (p.largura - 0.5) * T, 16 * T); // embaixo a casa é mais curta
-    for (const k of casa) if (k.porta) piso('pis_madeira', k.porta.x * T, k.porta.y * T, k.porta.w * T, 2 * T);
+    for (const k of p.vaos) piso('pis_madeira', k.porta.x * T, k.porta.y * T, k.porta.w * T, 2 * T);
     // Paredes em pé: as de cima e as de baixo do corredor
     const xs = new Set(casa.filter((k) => k.porta).flatMap((k) => [`${k.x - 1},${k.y}`, `${k.x + k.w},${k.y}`]));
     const s = Pixel.itens.par_tijolo;
@@ -719,8 +718,7 @@ class Mundo {
       if (m.onde === 'parede' && !sp.tela) { g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, o.x, o.y, sp.w, sp.h); continue; }
       this.objetos.push(o);
     }
-    for (const k of casa) {
-      if (!k.porta) continue;
+    for (const k of p.vaos) {
       const nome = k.porta.w === 3 ? 'portal' : 'porta_aberta';
       const sp = Pixel.itens[nome];
       this.objetos.push({ sp, folha: Pixel.folha(), x: k.porta.x * T + sp.ox, y: (k.porta.y + 2) * T + sp.oy, prof: (k.porta.y + 2) * T, porta: k });
@@ -1032,8 +1030,8 @@ class Mundo {
     const eu = this.pessoas.get(this.eu);
     // Placas dos cômodos perto de mim
     if (eu && Casa.zonaEm(this.planta, eu.x, eu.y) === 'corredor') {
-      for (const c of this.planta.comodos) {
-        if (!c.porta || Math.abs(c.porta.x + c.porta.w / 2 - eu.px - 0.5) > 6) continue;
+      for (const c of this.planta.vaos) {
+        if (Math.abs(c.porta.x + c.porta.w / 2 - eu.px - 0.5) > 6) continue;
         const [x, y] = tela((c.porta.x + c.porta.w / 2) * 32, c.y < 10 ? c.porta.y * 32 + 2 : (c.porta.y + 1) * 32 - 8);
         pilula((c.trancado ? '🔒 ' : '') + c.nome, x, y, { fundo: 'rgba(43,29,47,.88)', cor: c.dono === this.eu ? '#ffd978' : '#fff3dc' });
       }
