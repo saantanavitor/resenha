@@ -483,3 +483,18 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 .violao-ouvir[hidden] { display: none; }
 .violao-ouvir input { width: 120px; accent-color: var(--acento); }
 #voTxt { min-width: 38px; }
+
+/* Cinema */
+#decSuperficies { display: flex; flex-direction: column; gap: 10px; }
+#decSuperficies[hidden] { display: none; }
+.cn-filme { display: flex; gap: 14px; align-items: center; margin-top: 14px; }
+.cn-filme[hidden] { display: none; }
+.cn-filme img { width: 110px; aspect-ratio: 2 / 3; object-fit: cover; background: var(--bg-2); }
+.modal #cnAcoes .btn { white-space: nowrap; }
+.modal .modal-caixa.cn-vez { width: min(540px, calc(100vw - 32px)); }
+.cn-filme b { display: block; font-size: 17px; }
+.modal .modal-caixa.cn-caixa { width: min(1100px, calc(100vw - 48px)); height: calc(100vh - 80px); display: flex; flex-direction: column; gap: 10px; padding: 14px; overflow: hidden; }
+.cn-caixa header { display: flex; align-items: center; gap: 10px; }
+.cn-caixa header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cn-caixa .dica { margin: 0; }
+.cn-site { flex: 1; min-height: 0; background: var(--bg-2); display: flex; align-items: center; justify-content: center; color: var(--texto-2); }

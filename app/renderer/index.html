@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
-  content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com; frame-src http: https:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
+  content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://image.tmdb.org; frame-src http: https:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
 <title>Resenha</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -18,6 +18,7 @@
     <header class="topo" id="topo">
       <button class="placa" id="grupoHeader" title="Opções da casa"><span id="grupoNome">Resenha</span><span id="conviteChip">▾</span></button>
       <div class="placa comodo" id="comodo" hidden><b id="comodoNome"></b><span id="comodoInfo"></span></div>
+      <button class="placa" id="btnArrumar" title="Mudar os móveis deste cômodo de lugar, para todo mundo" hidden>Arrumar</button>
       <span class="conexao" id="conexao"></span>
       <div class="vivos" id="vivos"></div>
     </header>
@@ -66,9 +67,11 @@
 
     <!-- Decoração do quarto -->
     <section class="decorar painel-jogo" id="decorar" hidden>
-      <header><b>Decorar meu quarto</b><span class="espaco"></span><button class="x" id="decFechar" title="Cancelar">×</button></header>
+      <header><b id="decTitulo">Decorar meu quarto</b><span class="espaco"></span><button class="x" id="decFechar" title="Cancelar">×</button></header>
+      <div id="decSuperficies">
       <div class="dec-linha"><span>Parede</span><select id="decParede" aria-label="Tipo de parede"></select><select id="decPiso" aria-label="Piso"></select></div>
       <div class="cores" id="decCorParede" aria-label="Cor da parede"></div>
+      </div>
       <div class="abas" id="decAbas">
         <button class="aba ativa" data-dec="chao">Móveis</button><button class="aba" data-dec="tapete">Tapetes</button><button class="aba" data-dec="parede">Parede</button>
       </div>
@@ -193,6 +196,21 @@
 </div>
 
 <!-- Modal: geladeira -->
+<div class="modal" id="modalCinema" hidden>
+  <div class="modal-caixa cn-vez">
+    <h2 id="cnTitulo"></h2>
+    <p class="dica" id="cnTexto"></p>
+    <div class="cn-filme" id="cnFilme" hidden></div>
+    <div class="modal-acoes" id="cnAcoes"></div>
+  </div>
+</div>
+<div class="modal" id="modalTmdb" hidden>
+  <div class="modal-caixa cn-caixa">
+    <header><button class="btn small secundario" id="tmVoltar">Voltar</button><b id="tmFilme"></b><button class="btn" id="tmEscolher">Colocar em cartaz</button><button class="x" id="tmFechar" title="Fechar">×</button></header>
+    <div class="cn-site" id="tmSite"><span id="tmAviso">Abrindo o TMDB…</span></div>
+    <p class="dica">Títulos e pôsteres vêm do site The Movie Database (TMDB). O Resenha não é endossado nem certificado pelo TMDB.</p>
+  </div>
+</div>
 <div class="modal" id="modalGeladeira" hidden>
   <div class="modal-caixa larga">
     <h2 id="glTitulo">O que vai querer?</h2>
@@ -406,5 +424,6 @@
 <script src="app.js"></script>
 <script src="casa-ui.js"></script>
 <script src="jogos.js"></script>
+<script src="cinema.js"></script>
 </body>
 </html>

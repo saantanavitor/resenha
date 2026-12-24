@@ -1,5 +1,5 @@
 // Processo principal do Resenha: janela, seletor de tela e permissões.
-const { app, BrowserWindow, desktopCapturer, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, WebContentsView, desktopCapturer, ipcMain, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
@@ -139,6 +139,86 @@ ipcMain.handle('fontes', async () => {
 ipcMain.handle('escolher-fonte', (_e, escolha) => {
   fonteEscolhida = escolha && typeof escolha.id === 'string' ? { id: escolha.id, audio: !!escolha.audio } : null;
 });
+
+// ── TMDB, para escolher o filme do cinema ───────────────────────────────────────
+// O site abre numa página à parte, sem acesso a nada do Resenha: outra sessão, sem preload, sem
+// permissões, sem downloads e sem sair do themoviedb.org.
+let tmdb = null;
+const ehTmdb = (url) => {
+  try {
+    const u = new URL(url);
+    return u.protocol === 'https:' && /^(www\.)?themoviedb\.org$/.test(u.hostname);
+  } catch {
+    return false;
+  }
+};
+const avisarTmdb = (dados) => janela?.webContents.send('tmdb-mudou', dados);
+
+function areaTmdb(a) {
+  const n = (v) => Math.max(0, Math.min(10000, Math.round(Number(v) || 0)));
+  return { x: n(a?.x), y: n(a?.y), width: n(a?.width), height: n(a?.height) };
+}
+
+// Se a página aberta é de um filme ou série, lê o nome, o ano e o pôster.
+async function lerFilme(wc) {
+  const url = wc.getURL();
+  const [, tipo, id] = (ehTmdb(url) && new URL(url).pathname.match(/^\/(movie|tv)\/(\d{1,9})(?=[-/]|$)/)) || [];
+  let filme = null;
+  if (id) {
+    const lido = await wc.executeJavaScriptInIsolatedWorld(7, [{ code: `(() => {
+      const og = (p) => document.querySelector('meta[property="og:' + p + '"]')?.content || '';
+      return [og('title'), document.title, document.querySelector('.poster img')?.src || og('image')].map(String);
+    })()` }]).catch(() => null);
+    const [titulo, aba, imagem] = Array.isArray(lido) ? lido : [];
+    if (titulo) {
+      filme = {
+        id: Number(id), tipo, titulo: titulo.replace(/\s*\(\d{4}\)\s*$/, '').slice(0, 120),
+        ano: (aba.match(/\((?:[^()]*?\s)?(\d{4})[^()]*\)/) || [])[1] || '',
+        poster: (imagem.match(/\/([\w-]+\.(?:jpg|png|webp))(?:\?|$)/) || [])[1] || null,
+      };
+    }
+  }
+  if (!wc.isDestroyed() && tmdb?.webContents === wc && wc.getURL() === url) avisarTmdb({ filme, podeVoltar: wc.navigationHistory.canGoBack() });
+}
+
+function fecharTmdb() {
+  if (!tmdb) return;
+  const v = tmdb;
+  tmdb = null;
+  if (janela && !janela.isDestroyed()) janela.contentView.removeChildView(v);
+  v.webContents.close();
+}
+
+let sessaoTmdb = null;
+ipcMain.on('tmdb-abrir', (_e, area) => {
+  fecharTmdb();
+  if (!sessaoTmdb) {
+    sessaoTmdb = session.fromPartition('persist:tmdb');
+    sessaoTmdb.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+    sessaoTmdb.setPermissionCheckHandler(() => false);
+    sessaoTmdb.on('will-download', (e) => e.preventDefault());
+  }
+  tmdb = new WebContentsView({ webPreferences: { session: sessaoTmdb, contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  const wc = tmdb.webContents;
+  tmdb.setBounds(areaTmdb(area));
+  janela.contentView.addChildView(tmdb);
+  const soTmdb = (e, url) => { if (!ehTmdb(url)) e.preventDefault(); };
+  wc.on('will-navigate', soTmdb);
+  wc.on('will-redirect', (e, url, _mesma, principal) => { if (principal) soTmdb(e, url); });
+  wc.setWindowOpenHandler(({ url }) => {
+    if (ehTmdb(url)) wc.loadURL(url);
+    return { action: 'deny' };
+  });
+  wc.on('before-input-event', (_ev, tecla) => { if (tecla.type === 'keyDown' && tecla.key === 'Escape') avisarTmdb({ fechar: true }); });
+  for (const ev of ['did-navigate', 'did-navigate-in-page', 'dom-ready', 'page-title-updated']) wc.on(ev, () => lerFilme(wc));
+  wc.on('did-fail-load', (_ev, codigo, _d, _u, principal) => {
+    if (principal && codigo !== -3 && tmdb?.webContents === wc) { fecharTmdb(); avisarTmdb({ erro: true }); }
+  });
+  wc.loadURL('https://www.themoviedb.org/movie?language=pt-BR').catch(() => {});
+});
+ipcMain.on('tmdb-mover', (_e, area) => tmdb?.setBounds(areaTmdb(area)));
+ipcMain.on('tmdb-fechar', fecharTmdb);
+ipcMain.on('tmdb-voltar', () => tmdb?.webContents.navigationHistory.goBack());
 
 // ── Som de um ou vários aplicativos (ajudante nativo, Windows 10 2004+) ───────────
 const AJUDANTE_AUDIO = app.isPackaged

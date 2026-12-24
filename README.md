@@ -21,6 +21,8 @@ O app se atualiza sozinho quando sai uma versão nova.
   bate-se na porta com **E**.
 - **Áreas comuns**: sala, sala de jogos com bar, sala de reuniões, cinema e quintal. Em cômodo fechado
   todos se ouvem; no corredor e no quintal a voz diminui com a distância.
+- **Cinema**: uma pessoa por vez escolhe o filme (no totem, pelo site do TMDB) e só ela transmite.
+- **Arrumar**: quem administra a casa muda de lugar os móveis da sala, reuniões, jogos e cinema.
 - **TV**: todo cômodo com uma TV (e a jukebox do bar) toca vídeos do YouTube com fila, sincronizados para quem
   está ali. O volume é de cada um. Sem ninguém no cômodo, o vídeo pausa sozinho.
 - **Visual**: cabelo, roupas, acessório e cores do seu boneco. Clique no seu nome, na barra de baixo.
@@ -51,6 +53,7 @@ O app se atualiza sozinho quando sai uma versão nova.
 - `app/`: app desktop (Electron).
   - [main.js](app/main.js): janela, seletor de tela, permissões do sistema, captura de som de app.
   - [renderer/app.js](app/renderer/app.js): conexão, chat, cargos e configurações.
+  - [renderer/cinema.js](app/renderer/cinema.js): vez de escolher o filme, cartaz e janela do TMDB.
   - [renderer/casa-ui.js](app/renderer/casa-ui.js): casa na interface (TV, decoração, visual, moradores).
   - [renderer/mundo.js](app/renderer/mundo.js): desenho do mapa, bonecos, câmera e teclado.
   - [renderer/casa.js](app/renderer/casa.js): planta, móveis e regras de quem entra e quem ouve. O servidor

@@ -15,7 +15,7 @@ class Cliente {
     this.id = conta.membro.id;
     this.msgs = [];
     this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/ws?convite=${conta.convite}&membro=${this.id}&token=${conta.token}`);
-    this.ws.onmessage = (e) => { const m = JSON.parse(e.data); this.msgs.push(m); if (m.type === 'quartos' || m.type === 'init') this.planta = Casa.montar(m.quartos); };
+    this.ws.onmessage = (e) => { const m = JSON.parse(e.data); this.msgs.push(m); if (m.type === 'quartos' || m.type === 'init') this.planta = Casa.montar(m.quartos, m.comuns); };
   }
   enviar(m) { this.ws.send(JSON.stringify(m)); }
   async espera(tipo, filtro = () => true) {
@@ -189,6 +189,15 @@ assert.equal((await a.espera('gole')).mao.n, Casa.GOLES - 1);
 c.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' });
 assert.equal((await a.espera('tv', (m) => m.zona === 'jogos')).tv.fila.length, 1);
 // Violão: só onde há um, e só quem está no cômodo ouve
+// A sala não tem violão; quem administra pode pôr um lá, e os outros não
+c.enviar({ type: 'comodo-decorar', zona: 'sala', itens: [] });
+assert.match((await c.espera('erro')).mensagem, /administra/);
+const sala2 = a.planta.porId.get('sala');
+const arrumada = [...Casa.padraoComum(sala2), { t: 'violao', x: 5, y: 0, g: 0, c: 0 }, { t: 'violao', x: 5, y: 0, g: 0, c: 0 }, { t: 'sinuca', x: 1, y: 5, g: 0, c: 0 }];
+a.enviar({ type: 'comodo-decorar', zona: 'sala', itens: arrumada });
+const { comuns } = await c.espera('quartos', (m) => m.comuns.sala);
+assert.equal(comuns.sala.itens.length, arrumada.length - 2, 'entrou móvel repetido no lugar ou de outro cômodo');
+assert.ok(!Casa.livre(c.planta, 19, 2) && Casa.livre(Casa.montar([]), 19, 2));
 a.ir(18, 3);
 await c.espera('m', (m) => m.id === a.id && m.x === 18 && m.y === 3);
 c.msgs.length = 0;
@@ -224,6 +233,55 @@ for (const gente of [1, 4, 5, 6, 10, 11, 15, 16, 22, 50]) {
     assert.equal(Casa.zonaEm(p, fim.x, fim.y), z.id, 'não dá para chegar em ' + z.id);
   }
 }
+// Móveis arrumados continuam cabendo quando a casa cresce ou encolhe, e o padrão cabe sempre
+for (const gente of [1, 6, 12, 22, 50]) {
+  const monta = (n, comuns) => Casa.montar(Array.from({ length: n }, (_, i) => ({ n: i, dono: 'm' + i, nome: 'M' + i })), comuns);
+  for (const z of Casa.ARRUMAVEIS) {
+    const k = monta(gente).porId.get(z);
+    const padrao = Casa.padraoComum(k);
+    assert.deepEqual(Casa.limparComum(k, padrao), padrao, `o padrão não cabe: ${z} com ${gente}`);
+    for (const n of [1, 50]) {
+      const p = monta(n, { [z]: { w: k.w, itens: padrao } });
+      assert.equal(p.itens.filter((i) => i.comum === z).length, padrao.length, `sumiu móvel: ${z} de ${gente} para ${n}`);
+    }
+  }
+}
+
+// Cinema: uma pessoa por vez escolhe e transmite
+c.ir(29, 17);
+a.ir(30, 17);
+await c.espera('m', (m) => m.id === a.id && m.x === 30 && m.y === 17);
+a.msgs.length = c.msgs.length = 0;
+c.enviar({ type: 'cine', a: 'pegar' });
+assert.equal((await a.espera('cine')).cine.dono, c.id);
+a.enviar({ type: 'stream', ativo: true });
+assert.match((await a.espera('erro')).mensagem, /Cida/);
+a.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' });
+assert.match((await a.espera('erro')).mensagem, /Cida/);
+a.enviar({ type: 'cine', a: 'filme', filme: { id: 1, titulo: 'Outro' } });
+await a.espera('erro');
+a.msgs.length = 0;
+c.enviar({ type: 'cine', a: 'filme', filme: { id: 693134, tipo: 'movie', titulo: 'Duna: Parte Dois', ano: '2024', poster: '../../x.jpg' } });
+const cartaz = (await a.espera('cine')).cine;
+assert.deepEqual(cartaz, { dono: c.id, filme: { id: 693134, tipo: 'movie', titulo: 'Duna: Parte Dois', ano: '2024', poster: null } });
+c.enviar({ type: 'stream', ativo: true });
+await a.espera('membro', (m) => m.membro.id === c.id && m.membro.stream);
+a.enviar({ type: 'cine', a: 'largar' }); // quem administra tira a vez: a transmissão para
+assert.equal((await c.espera('cine', (m) => !m.cine)).cine, null);
+await a.espera('membro', (m) => m.membro.id === c.id && !m.membro.stream);
+a.msgs.length = c.msgs.length = 0;
+a.enviar({ type: 'stream', ativo: true }); // com a vez livre, transmitir já é pegar a vez
+assert.equal((await c.espera('cine')).cine.dono, a.id);
+a.ir(27, 13); // saiu da sala: libera
+assert.equal((await c.espera('cine')).cine, null);
+c.enviar({ type: 'cine', a: 'pegar' });
+await a.espera('cine', (m) => m.cine?.dono === c.id);
+a.ir(29, 18); // chega transmitindo com a vez ocupada: a transmissão para
+await c.espera('membro', (m) => m.membro.id === a.id && !m.membro.stream);
+c.ws.close(); // caiu: libera
+await a.espera('cine', (m) => !m.cine);
+a.enviar({ type: 'comodo-decorar', zona: 'sala', itens: null });
+await a.espera('quartos', (m) => !m.comuns.sala);
 a.enviar({ type: 'expulsar', membro: c.id });
 await a.espera('quartos', (m) => m.quartos.length === 2);
 

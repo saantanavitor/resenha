@@ -188,6 +188,8 @@ class Conexao {
         this.cargos = msg.cargos || [];
         this.membros = new Map(msg.membros.map((m) => [m.id, m]));
         this.quartos = msg.quartos || [];
+        this.comuns = msg.comuns || {};
+        this.cine = msg.cine || null;
         this.sinuca = msg.sinuca || null;
         this.tvs = new Map(Object.entries(msg.tvs || {}).map(([z, t]) => [z, { ...t, em: performance.now() }]));
         this.mensagens.clear();
@@ -216,6 +218,7 @@ class Conexao {
 
       case 'quartos':
         this.quartos = msg.quartos;
+        this.comuns = msg.comuns || {};
         if (this === conexaoAtiva()) aoMudarQuartos(this);
         this.sincronizarChamada();
         render();
@@ -230,6 +233,13 @@ class Conexao {
         else this.tvs.delete(msg.zona);
         if (this === conexaoAtiva()) renderTv();
         return;
+
+      case 'cine': {
+        const antes = this.cine;
+        this.cine = msg.cine;
+        if (this === conexaoAtiva()) aoMudarCine(antes);
+        return;
+      }
 
       case 'sinuca':
         this.sinuca = msg.s;
@@ -860,6 +870,7 @@ const hwndDe = (fonteId) => (fonteId.startsWith('window:') ? fonteId.split(':')[
 $('btnTransmitir').onclick = async () => {
   if (!chamada) return;
   if (chamada.rtc.tela) { chamada.rtc.pararTransmissao(); return; }
+  if (!possoTransmitirAqui()) return; // no cinema, só quem está com a vez
   fonteSel = null;
   appsComSom = null;
   $('fontesOk').disabled = true;
@@ -1355,7 +1366,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao', 'modalCinema', 'modalTmdb']) $(id).hidden = true;
   fecharSinuca();
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;

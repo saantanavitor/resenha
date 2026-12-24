@@ -272,7 +272,8 @@ class Mundo {
     this.zoom = null; // null = automático
     this.telas = new Map(); // zona -> <img> do vídeo que está passando
     this.video = null; // { zona, el } transmissão desenhada nas TVs do cômodo
-    this.edicao = null; // { n, fantasma } modo decoração
+    this.edicao = null; // { z, fantasma, sel } modo decoração do cômodo z
+    this.cartaz = null; // { titulo, sub, img } o que o telão do cinema mostra parado
     this.mouse = null;
     this.liberado = null;
     this.ouvirEntrada();
@@ -295,8 +296,8 @@ class Mundo {
 
   // ── Estado ─────────────────────────────────────────────────────────────────
 
-  setQuartos(quartos) {
-    this.planta = Casa.montar(quartos);
+  setQuartos(quartos, comuns) {
+    this.planta = Casa.montar(quartos, comuns);
     this.montarBase();
   }
 
@@ -505,7 +506,8 @@ class Mundo {
     if (!this.edicao) return z;
     // Decorando: o quarto inteiro cabe no espaço que sobra ao lado do painel.
     const dpr = window.devicePixelRatio || 1;
-    return Math.max(1, Math.min(z, Math.floor(Math.min((this.cv.width - 330 * dpr) / 280, (this.cv.height - 150 * dpr) / 300))));
+    const cabe = Math.min((this.cv.width - 330 * dpr) / (this.planta.porId.get(this.edicao.z).w * 32 + 24), (this.cv.height - 150 * dpr) / 300);
+    return cabe < 1 ? Math.max(0.4, cabe) : Math.min(z, Math.floor(cabe)); // a sala de jogos é larga: em janela pequena, encolhe
   }
 
   // Ladrilho (inteiro em x, y; exato em fx, fy) embaixo do mouse.
@@ -676,6 +678,14 @@ class Mundo {
     for (const k of casa) {
       const meio = k.id === 'corredor' ? [k.x * T + 16, k.w * T] : [(k.x - 0.5) * T, (k.w + 1) * T];
       piso(k.piso, meio[0], k.y * T, meio[1], k.h * T);
+      if (k.faixa) { // outro piso no começo do cômodo, com uma soleira na divisa
+        const x = (k.x + k.faixa.w) * T;
+        piso(k.faixa.piso, meio[0], k.y * T, x - meio[0], k.h * T);
+        g.fillStyle = '#5a3527';
+        g.fillRect(x - 3, k.y * T, 6, k.h * T);
+        g.fillStyle = '#c98a4f';
+        g.fillRect(x - 2, k.y * T, 2, k.h * T);
+      }
     }
     for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (k.id === 'corredor' ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
     parede('par_tijolo', 0, 13.5 * T, (p.fimBaixo + 0.5) * T, 25 * T);
@@ -736,7 +746,7 @@ class Mundo {
     const eu = this.pessoas.get(this.eu);
     const alvo = eu ? { x: eu.px * 32 + 16, y: eu.py * 32 + 8 } : this.foco || { x: 22 * 32, y: 6 * 32 };
     if (this.edicao) {
-      const k = this.planta.porId.get('q' + this.edicao.n);
+      const k = this.planta.porId.get(this.edicao.z);
       alvo.x = (k.x + k.w / 2) * 32 + (165 * dpr) / z;
       alvo.y = (k.y + k.h / 2 - 1) * 32 + (25 * dpr) / z;
     }
@@ -892,13 +902,52 @@ class Mundo {
     const y = o.y + ty;
     const v = this.video?.zona === o.zona ? this.video.el : null;
     const fonte = v && v.videoWidth ? v : ['tv', 'jukebox'].includes(Casa.MOVEIS[o.i.t].uso) && this.telas.get(o.zona);
-    if (!fonte || !(fonte.videoWidth || (fonte.complete && fonte.naturalWidth))) return;
+    if (!fonte || !(fonte.videoWidth || (fonte.complete && fonte.naturalWidth))) {
+      if (o.i.t === 'telao') this.desenharCartaz(g, x, y, tw, th);
+      return;
+    }
     const fw = fonte.videoWidth || fonte.naturalWidth;
     const fh = fonte.videoHeight || fonte.naturalHeight;
     const k = Math.max(tw / fw, th / fh); // preenche a tela, cortando as sobras
     g.drawImage(fonte, (fw - tw / k) / 2, (fh - th / k) / 2, tw / k, th / k, x, y, tw, th);
     g.fillStyle = `rgba(160,200,255,${0.05 + 0.04 * Math.sin(agora / 130)})`;
     g.fillRect(x - 3, y - 3, tw + 6, th + 14);
+  }
+
+  // Telão parado: o filme em cartaz, ou a pergunta para quem chega.
+  desenharCartaz(g, x, y, w, h) {
+    const c = this.cartaz;
+    if (!c) return;
+    g.save();
+    g.beginPath();
+    g.rect(x, y, w, h);
+    g.clip();
+    g.fillStyle = '#1b1430';
+    g.fillRect(x, y, w, h);
+    g.textBaseline = 'middle';
+    const linha = (texto, px, peso, cor, tx, ty, max) => {
+      g.fillStyle = cor;
+      g.font = `${peso} ${px}px "Segoe UI", system-ui, sans-serif`;
+      while (g.measureText(texto).width > max && texto.length > 2) texto = texto.replace(/.…?$/, '…');
+      g.fillText(texto, tx, ty);
+    };
+    const pronto = c.img?.complete && c.img.naturalWidth;
+    if (pronto) {
+      const ph = h - 4;
+      const pw = (ph * c.img.naturalWidth) / c.img.naturalHeight;
+      g.imageSmoothingEnabled = true;
+      g.drawImage(c.img, x + 8, y + 2, pw, ph);
+      g.textAlign = 'left';
+      const tx = x + 16 + pw;
+      linha('EM CARTAZ', 6, 800, '#f2bb3f', tx, y + h * 0.22, w - pw - 22);
+      linha(c.titulo, 11, 700, '#fff8ea', tx, y + h * 0.5, w - pw - 22);
+      linha(c.sub, 6.5, 500, '#c9bcd8', tx, y + h * 0.78, w - pw - 22);
+    } else {
+      g.textAlign = 'center';
+      linha(c.titulo, 11, 700, '#fff8ea', x + w / 2, y + h * 0.4, w - 12);
+      linha(c.sub, 6.5, 500, '#c9bcd8', x + w / 2, y + h * 0.7, w - 12);
+    }
+    g.restore();
   }
 
   // À noite (hora do PC) o lado de fora escurece; dentro de casa a luz fica acesa.
@@ -918,7 +967,7 @@ class Mundo {
   }
 
   desenharGrade(g) {
-    const c = this.planta.porId.get('q' + this.edicao.n);
+    const c = this.planta.porId.get(this.edicao.z);
     g.strokeStyle = 'rgba(255,255,255,.28)';
     g.lineWidth = 1 / this.escala();
     for (let x = 0; x <= c.w; x++) { g.beginPath(); g.moveTo((c.x + x) * 32, c.y * 32); g.lineTo((c.x + x) * 32, (c.y + c.h) * 32); g.stroke(); }
@@ -927,7 +976,7 @@ class Mundo {
 
   desenharSelecao(g) {
     const s = this.edicao.sel;
-    const c = this.planta.porId.get('q' + this.edicao.n);
+    const c = this.planta.porId.get(this.edicao.z);
     const b = Casa.base(s.t, s.g);
     const parede = Casa.MOVEIS[s.t].onde === 'parede';
     const x = (c.x + s.x) * 32;
@@ -942,7 +991,7 @@ class Mundo {
 
   desenharFantasma(g) {
     const f = this.edicao.fantasma;
-    const c = this.planta.porId.get('q' + this.edicao.n);
+    const c = this.planta.porId.get(this.edicao.z);
     const m = Casa.MOVEIS[f.t];
     const sp = Pixel.itens[m.giros ? `${f.t}_${f.g}` : f.t];
     const b = Casa.base(f.t, f.g);
@@ -1048,7 +1097,7 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
+      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão', filme: 'Escolher o filme' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });

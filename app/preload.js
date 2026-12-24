@@ -23,6 +23,14 @@ contextBridge.exposeInMainWorld('resenha', {
       return () => ipcRenderer.removeListener('audio-app-dados', ouvinte);
     },
   },
+  // Página do TMDB, para escolher o filme do cinema
+  tmdb: {
+    abrir: (area) => ipcRenderer.send('tmdb-abrir', area),
+    mover: (area) => ipcRenderer.send('tmdb-mover', area),
+    fechar: () => ipcRenderer.send('tmdb-fechar'),
+    voltar: () => ipcRenderer.send('tmdb-voltar'),
+    aoMudar: (cb) => ipcRenderer.on('tmdb-mudou', (_e, dados) => cb(dados)),
+  },
   // Atualização automática
   aoAtualizar: (cb) => ipcRenderer.on('atualizacao-pronta', (_e, versao) => cb(versao)),
   instalarAtualizacao: () => ipcRenderer.send('instalar-atualizacao'),

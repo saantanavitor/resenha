@@ -536,20 +536,6 @@ def _(m):
         m.caixa(x, 5, 0, 4, 22, 16, 'preto')
 
 
-@item('pipoqueira', 1, 1)
-def _(m):
-    m.caixa(4, 6, 4, 24, 20, 16, 'vermelho')
-    m.caixa(4, 6, 20, 24, 20, 20, 'ceu')
-    for i in range(14):
-        m.bola(7 + (i * 5) % 19, 5, 22 + (i * 7) % 9, 2.2, 1, 2.2, 'creme', 8)
-    m.caixa(3, 5, 40, 26, 22, 5, 'vermelho')
-    m.caixa(8, 4, 41, 16, 1, 3, 'luz')
-    for x in (5, 14, 23):
-        m.caixa(x, 5, 4, 4, 1, 16, 'branco')
-    for x in (8, 24):
-        m.bola(x, 8, 3, 3, 2, 3, 'preto', 10)
-
-
 # ── Quintal ──────────────────────────────────────────────────────────────────
 @item('churrasqueira', 2, 1)
 def _(m):

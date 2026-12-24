@@ -69,17 +69,20 @@ function sincronizarMundo(c) {
 
 function aoMudarQuartos(c, zerar = false) {
   // Mudei de quarto com a decoração aberta: ela era do quarto antigo.
-  if (decoracao?.conexao === c && meuQuarto(c)?.n !== decoracao.n) fecharDecoracao();
+  if (decoracao?.conexao === c && !decoracao.comum && meuQuarto(c)?.n !== decoracao.n) fecharDecoracao();
   if (zerar) mundo.pessoas.clear();
-  const quartos = decoracao?.conexao === c
+  const comuns = decoracao?.conexao === c && decoracao.comum
+    ? { ...c.comuns, [decoracao.z]: { w: decoracao.w, itens: decoracao.decor.itens } } : c.comuns;
+  const quartos = decoracao?.conexao === c && !decoracao.comum
     ? c.quartos.map((q) => (q.dono === c.eu ? { ...q, decor: decoracao.decor } : q))
     : c.quartos;
   const antes = !zerar && mundo.plantaDe === c ? mundo.planta : null;
   const dono = (p) => p?.porId.get(mundo.liberado)?.dono;
   const donoAntes = dono(antes);
-  mundo.setQuartos(quartos);
+  mundo.setQuartos(quartos, comuns);
   if (antes && donoAntes !== dono(mundo.planta)) mundo.liberado = null; // o quarto liberado mudou de dono
   mundo.plantaDe = c;
+  atualizarCartaz();
   // A casa cresceu: muda todo mundo de lugar já, sem esperar o servidor confirmar.
   if (antes && !Casa.mesmaPlanta(antes, mundo.planta)) {
     for (const m of c.membros.values()) {
@@ -116,7 +119,8 @@ function aoMudarPosicao() {
   if (z === zonaAtual) return;
   zonaAtual = z;
   violaoAoTrocarDeComodo();
-  if (decoracao && z !== 'q' + decoracao.n) fecharDecoracao();
+  if (decoracao && z !== decoracao.z) fecharDecoracao();
+  aoEntrarNoCinema();
   render();
 }
 
@@ -158,12 +162,13 @@ function renderTopo() {
   const dentro = emCasa();
   $('semGrupo').hidden = !!c;
   $('grupoHeader').hidden = !c;
-  $('lateral').hidden = !c || !lateral.aberto;
-  $('btnLateral').hidden = !c;
-  marcar($('app'), 'com-lateral', c && lateral.aberto);
+  const aberta = lateral.aberto && !decoracao?.comum; // arrumando um cômodo comum, o mapa usa a janela toda
+  $('lateral').hidden = !c || !aberta;
+  $('btnLateral').hidden = !c || !!decoracao?.comum;
+  marcar($('app'), 'com-lateral', c && aberta);
   $('conexao').textContent = c && !c.online ? 'reconectando…' : '';
   $('portaria').hidden = !c || !!chamada;
-  if (!c) { $('comodo').hidden = true; $('vivos').replaceChildren(); return; }
+  if (!c) { $('comodo').hidden = $('btnArrumar').hidden = true; $('vivos').replaceChildren(); return; }
 
   $('grupoNome').textContent = c.grupo.nome;
   const membros = [...c.membros.values()];
@@ -175,6 +180,7 @@ function renderTopo() {
   $('btnEntrarCasa').disabled = !c.online;
 
   $('comodo').hidden = !dentro;
+  $('btnArrumar').hidden = !dentro || !!decoracao || !c.pode(P.GERENCIAR_GRUPO) || !Casa.ARRUMAVEIS.includes(zonaAtual);
   if (dentro && zonaAtual) {
     const k = mundo.planta.porId.get(zonaAtual);
     const aqui = membros.filter((m) => m.casa && m.id !== c.eu && mundo.zonaDe(m.id) === zonaAtual);
@@ -289,6 +295,7 @@ function usar() {
   if (u.uso === 'avatar') abrirAvatar();
   if (u.uso === 'geladeira') abrirGeladeira();
   if (u.uso === 'bar') abrirGeladeira(true);
+  if (u.uso === 'filme') abrirCinema();
   if (u.uso === 'jukebox') abrirTv();
   if (u.uso === 'sinuca') abrirSinuca();
   if (u.uso === 'violao') abrirViolao();
@@ -703,12 +710,43 @@ function abrirDecoracao() {
     irAteQuarto(q.n);
     return toast('Indo para o seu quarto. Chegando lá, abra Decorar de novo.', 3500);
   }
-  decoracao = { conexao: c, n: q.n, decor: structuredClone(q.decor || Casa.decorPadrao(q.n)), item: null, volta: null, sel: null, antes: [], aba: 'chao', cor: 0 };
-  mundo.edicao = { n: q.n, fantasma: null };
+  comecarDecoracao({ conexao: c, z: 'q' + q.n, n: q.n, max: Casa.MAX_ITENS, decor: structuredClone(q.decor || Casa.decorPadrao(q.n)) }, 'Decorar meu quarto');
+}
+
+// Sala, reuniões, jogos e cinema: só quem administra a casa.
+function arrumarComodo() {
+  const c = conexaoAtiva();
+  const k = mundo.planta.porId.get(zonaAtual);
+  if (!emCasa() || !Casa.ARRUMAVEIS.includes(zonaAtual)) return;
+  const itens = mundo.planta.itens.filter((i) => i.comum === k.id).map(({ comum, ...i }) => ({ ...i, x: i.x - k.x, y: Casa.MOVEIS[i.t].onde === 'parede' ? -1 : i.y - k.y }));
+  comecarDecoracao({ conexao: c, z: k.id, comum: true, w: k.w, max: Casa.MAX_COMUM, decor: { itens } }, `Arrumar: ${k.nome}`);
+}
+$('btnArrumar').onclick = () => { $('btnArrumar').blur(); arrumarComodo(); };
+
+function comecarDecoracao(dados, titulo) {
+  const c = dados.conexao;
+  decoracao = { ...dados, item: null, volta: null, sel: null, antes: [], aba: 'chao', cor: 0 };
+  mundo.edicao = { z: dados.z, fantasma: null };
+  $('decTitulo').textContent = titulo;
+  $('decSuperficies').hidden = !!dados.comum;
   mundo.rota = [];
   $('decorar').hidden = false;
   aoMudarQuartos(c);
   renderDecoracao();
+  renderTopo();
+}
+
+const cabeAqui = (itens, novo) => (decoracao.comum
+  ? Casa.cabeComum(mundo.planta.porId.get(decoracao.z), itens, novo)
+  : Casa.cabe(decoracao.n, itens, novo));
+
+// O que dá para colocar: os móveis de quarto e, no cômodo comum, também os que são de lá.
+function catalogo() {
+  const { comum, z, decor } = decoracao;
+  const deLa = new Set(comum ? Casa.padraoComum(mundo.planta.porId.get(z)).map((i) => i.t) : []);
+  const jaTem = new Set(decor.itens.map((i) => i.t));
+  const lista = Object.entries(Casa.MOVEIS);
+  return [...lista.filter(([t, m]) => !m.q && deLa.has(t) && (t === 'escritorio' || !jaTem.has(t))), ...lista.filter(([, m]) => m.q)];
 }
 
 function fecharDecoracao() {
@@ -717,6 +755,7 @@ function fecharDecoracao() {
   mundo.edicao = null;
   $('decorar').hidden = $('decBarra').hidden = true;
   if (c && c === conexaoAtiva()) aoMudarQuartos(c);
+  renderTopo();
 }
 
 function descartarDecoracao() {
@@ -739,9 +778,11 @@ function renderDecoracao() {
     sel.replaceChildren(...Object.entries(mapa).map(([k, nome]) => h('option', { value: k }, nome)));
     sel.value = atual;
   };
-  opcoes($('decParede'), Casa.PAREDES, decor.parede);
-  opcoes($('decPiso'), Casa.PISOS, decor.piso);
-  cores($('decCorParede'), Casa.CORES, decor.cor, (i) => mudarDecor({ cor: i }));
+  if (!decoracao.comum) {
+    opcoes($('decParede'), Casa.PAREDES, decor.parede);
+    opcoes($('decPiso'), Casa.PISOS, decor.piso);
+    cores($('decCorParede'), Casa.CORES, decor.cor, (i) => mudarDecor({ cor: i }));
+  }
   cores($('decCorItem'), Casa.CORES, cor, (i) => {
     decoracao.cor = i;
     if (decoracao.item) decoracao.item.c = i;
@@ -750,14 +791,14 @@ function renderDecoracao() {
   });
   for (const b of document.querySelectorAll('[data-dec]')) marcar(b, 'ativa', b.dataset.dec === aba);
   const rolagem = $('decItens').scrollTop;
-  $('decItens').replaceChildren(...Object.entries(Casa.MOVEIS).filter(([, m]) => m.q && (m.onde || 'chao') === aba).map(([t, m]) =>
+  $('decItens').replaceChildren(...catalogo().filter(([, m]) => (m.onde || 'chao') === aba).map(([t, m]) =>
     h('button', { class: 'dec-item' + (item?.t === t ? ' sel' : ''), title: m.nome, onclick: () => pegarItem({ t, g: 0, c: cor }) },
       Pixel.amostra(t, 0, m.tinta ? cor : 0), h('span', {}, m.nome))));
   $('decItens').scrollTop = rolagem;
   $('decDesfazer').disabled = !decoracao.antes.length;
   $('decDica').textContent = item
-    ? `Clique no quarto para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
-    : `Clique em um móvel do quarto para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${Casa.MAX_ITENS}.`;
+    ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
+    : `Clique em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`;
   const { sel } = decoracao;
   mundo.edicao.sel = sel;
   $('decBarra').hidden = !sel;
@@ -778,7 +819,7 @@ function selecionar(i) {
 function posicionarBarra() {
   const i = decoracao?.sel;
   if (!i || !mundo.cam) return;
-  const k = mundo.planta.porId.get('q' + decoracao.n);
+  const k = mundo.planta.porId.get(decoracao.z);
   const m = Casa.MOVEIS[i.t];
   const s = Pixel.itens[m.giros ? `${i.t}_${i.g || 0}` : i.t];
   const b = Casa.base(i.t, i.g);
@@ -830,7 +871,7 @@ function girarItem() {
   for (const passo of [1, 2, 3]) {
     for (const [dx, dy] of vizinhos) {
       const novo = { ...sel, g: ((sel.g || 0) + passo) % 4, x: sel.x + dx, y: sel.y + dy };
-      if (Casa.cabe(decoracao.n, outros, novo)) return trocarItem(sel, novo);
+      if (cabeAqui(outros, novo)) return trocarItem(sel, novo);
     }
   }
   toast('Não há espaço para girar aqui. Arraste o móvel para um lugar mais livre.');
@@ -856,16 +897,18 @@ function desfazerDecor() {
 
 // Ladrilho do mapa -> posição dentro do meu quarto (parede = linha -1).
 function localNoQuarto(t, item) {
-  const k = mundo.planta.porId.get('q' + decoracao.n);
+  const k = mundo.planta.porId.get(decoracao.z);
   const y = t.y - k.y;
-  return { x: t.x - k.x, y: item && Casa.MOVEIS[item.t].onde === 'parede' ? (y >= -2 && y <= 0 ? -1 : -9) : y };
+  // No cômodo comum, o que é de parede anda de meio em meio ladrilho, para dar para centralizar.
+  const meio = decoracao.comum && item && Casa.MOVEIS[item.t].onde === 'parede';
+  return { x: meio ? Math.floor((t.fx - k.x) * 2) / 2 : t.x - k.x, y: item && Casa.MOVEIS[item.t].onde === 'parede' ? (y >= -2 && y <= 0 ? -1 : -9) : y };
 }
 
 function moverFantasma() {
   if (!decoracao?.item || !mundo.mouse) { if (mundo?.edicao) mundo.edicao.fantasma = null; return; }
   const novo = { ...decoracao.item, ...localNoQuarto(mundo.mouse, decoracao.item) };
   ajustarPega(novo);
-  novo.ok = decoracao.decor.itens.length < Casa.MAX_ITENS && Casa.cabe(decoracao.n, decoracao.decor.itens, novo);
+  novo.ok = decoracao.decor.itens.length < decoracao.max && cabeAqui(decoracao.decor.itens, novo);
   mundo.edicao.fantasma = novo;
 }
 
@@ -881,8 +924,8 @@ function aoDecorar(t) {
   if (item) {
     const novo = { t: item.t, g: item.g, c: item.c, ...localNoQuarto(t, item) };
     ajustarPega(novo);
-    if (decor.itens.length >= Casa.MAX_ITENS) return toast('O quarto já está cheio.');
-    if (!Casa.cabe(decoracao.n, decor.itens, novo)) return toast('Não cabe aí. A frente da porta precisa ficar livre.');
+    if (decor.itens.length >= decoracao.max) return toast('O cômodo já está cheio.');
+    if (!cabeAqui(decor.itens, novo)) return toast('Não cabe aí. A frente da porta precisa ficar livre.');
     const lembrar = !decoracao.volta;
     Object.assign(decoracao, { item: null, volta: null, sel: novo });
     mundo.edicao.fantasma = null;
@@ -898,14 +941,14 @@ function aoDecorar(t) {
   const achados = decor.itens.filter(toca);
   const alvo = achados.filter((i) => Casa.MOVEIS[i.t].onde !== 'tapete').pop() || achados.pop();
   selecionar(alvo || null);
-  decoracao.arrasto = alvo ? { alvo, x: t.x, y: t.y } : null;
+  decoracao.arrasto = alvo ? { alvo, ...t } : null;
 }
 
 // Segurou e puxou: o móvel selecionado sai do lugar e acompanha o mouse até soltar.
 function arrastarItem() {
   const a = decoracao?.arrasto;
   const t = mundo.mouse;
-  if (!a || !t || (t.x === a.x && t.y === a.y)) return;
+  if (!a || !t || (t.x === a.x && t.y === a.y && Math.abs(t.fx - a.fx) < 0.4)) return;
   const { alvo } = a;
   const p = localNoQuarto(a, alvo);
   Object.assign(decoracao, {
@@ -929,9 +972,17 @@ $('decFechar').onclick = descartarDecoracao;
 $('decGirar').onclick = () => { $('decGirar').blur(); girarItem(); };
 $('decExcluir').onclick = () => { $('decExcluir').blur(); excluirItem(); };
 $('decDesfazer').onclick = desfazerDecor;
-$('decPadrao').onclick = () => { decoracao.item = decoracao.sel = null; mudarDecor(Casa.decorPadrao(decoracao.n)); };
+$('decPadrao').onclick = () => { decoracao.item = decoracao.sel = null; mudarDecor(decoracao.comum ? { itens: Casa.padraoComum(mundo.planta.porId.get(decoracao.z)) } : Casa.decorPadrao(decoracao.n)); };
 $('decSalvar').onclick = () => {
-  const { conexao, decor } = decoracao;
+  const { conexao, decor, comum, z, w } = decoracao;
+  if (comum) {
+    const texto = (itens) => JSON.stringify(itens.map((i) => [i.t, i.x, i.y, i.g || 0, i.c || 0]).sort());
+    const padrao = texto(decor.itens) === texto(Casa.padraoComum(mundo.planta.porId.get(z)));
+    conexao.enviar({ type: 'comodo-decorar', zona: z, itens: padrao ? null : decor.itens });
+    conexao.comuns = { ...conexao.comuns, [z]: padrao ? undefined : { w, itens: decor.itens } };
+    fecharDecoracao();
+    return toast('Cômodo arrumado para todo mundo.');
+  }
   conexao.enviar({ type: 'quarto-decorar', decor });
   const q = meuQuarto(conexao);
   if (q) q.decor = decor; // mostra já; o servidor confirma em seguida

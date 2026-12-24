@@ -239,16 +239,21 @@ export class Grupo extends DurableObject {
       .map((m) => ({ n: m.quarto, dono: m.id, nome: m.nome, trancado: !!m.trancado, decor: m.decor ? JSON.parse(m.decor) : null, mesa: m.mesa ? JSON.parse(m.mesa) : null }));
   }
 
+  // Móveis dos cômodos comuns que alguém arrumou: { sala: { w, itens }, ... }
+  comuns() {
+    return JSON.parse(this.meta('comuns') || '{}');
+  }
+
   // Planta montada fica em memória: andar pela casa não lê o banco.
   planta() {
-    this.plantaAtual ||= Casa.montar(this.quartos());
+    this.plantaAtual ||= Casa.montar(this.quartos(), this.comuns());
     return this.plantaAtual;
   }
 
   enviarQuartos() {
     const antes = this.plantaAntes || this.plantaAtual;
     this.plantaAtual = this.plantaAntes = null;
-    this.broadcast({ type: 'quartos', quartos: this.quartos() });
+    this.broadcast({ type: 'quartos', quartos: this.quartos(), comuns: this.comuns() });
     // Com morador novo a casa cresce: quem está nos quartos anda junto com eles. Quem ficou
     // dentro de um móvel novo ou de um quarto que sumiu volta para o seu quarto.
     const p = this.planta();
@@ -322,6 +327,7 @@ export class Grupo extends DurableObject {
     ws.serializeAttachment(att);
     this.broadcast({ type: 'm', id: att.membro, ...pos, volta: 1 });
     if (antes === 'jogos' && Casa.zonaEm(this.planta(), pos.x, pos.y) !== 'jogos') this.largarTaco(att.membro);
+    this.passarNoCinema(ws, att, antes, Casa.zonaEm(this.planta(), pos.x, pos.y));
     this.ocupacaoTv(antes);
     this.ocupacaoTv(Casa.zonaEm(this.planta(), pos.x, pos.y));
   }
@@ -344,6 +350,7 @@ export class Grupo extends DurableObject {
     this.broadcast({ type: 'm', id: att.membro, x, y, d }, ws);
     if (zona !== zonaDe) {
       if (zonaDe === 'jogos') this.largarTaco(att.membro);
+      this.passarNoCinema(ws, att, zonaDe, zona);
       this.ocupacaoTv(zonaDe);
       this.ocupacaoTv(zona);
     }
@@ -400,6 +407,78 @@ export class Grupo extends DurableObject {
     this.salvarSinuca(Sinuca.tacar(s, vx, vy), { antes: s.bolas, vx, vy });
   }
 
+  // ── Cinema ─────────────────────────────────────────────────────────────────
+  // Uma pessoa por vez escolhe o filme, e só ela transmite ou usa o telão: { dono, filme }.
+
+  noCinema(a) {
+    return !!a?.casa && Casa.zonaEm(this.planta(), a.casa.x, a.casa.y) === 'cinema';
+  }
+
+  cine() {
+    const c = JSON.parse(this.meta('cine') || 'null');
+    return c && this.ctx.getWebSockets(c.dono).some((s) => s.readyState === WebSocket.OPEN && this.noCinema(s.deserializeAttachment())) ? c : null;
+  }
+
+  salvarCine(c) {
+    this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', 'cine', JSON.stringify(c));
+    this.broadcast({ type: 'cine', cine: c });
+    for (const s of this.ctx.getWebSockets()) {
+      const a = s.deserializeAttachment();
+      if (a.stream && a.membro !== c?.dono && this.noCinema(a)) this.cortarTransmissao(s, a);
+    }
+  }
+
+  cortarTransmissao(ws, att) {
+    att.stream = false;
+    ws.serializeAttachment(att);
+    this.broadcastEstado(att.membro);
+  }
+
+  // Saiu do cinema ou da casa: a vez fica livre.
+  largarCine(id, ignorar) {
+    if (JSON.parse(this.meta('cine') || 'null')?.dono !== id) return;
+    if (ignorar && this.noCinema(this.estadoDe(id, ignorar))) return;
+    this.salvarCine(null);
+  }
+
+  // Quem já chega transmitindo fica com a vez, se ela estiver livre.
+  passarNoCinema(ws, att, de, para) {
+    if (de === para) return;
+    if (de === 'cinema') this.largarCine(att.membro);
+    if (para !== 'cinema' || !att.stream) return;
+    const c = this.cine();
+    if (!c) this.salvarCine({ dono: att.membro, filme: null });
+    else if (c.dono !== att.membro) this.cortarTransmissao(ws, att);
+  }
+
+  // Posso usar o telão? Com a vez livre, usar já é pegar a vez.
+  minhaVez(att, negar) {
+    const c = this.cine();
+    if (!c) this.salvarCine({ dono: att.membro, filme: null });
+    else if (c.dono !== att.membro) {
+      const nome = this.sql.exec('SELECT nome FROM membros WHERE id = ?', c.dono).toArray()[0]?.nome;
+      negar(`Quem está escolhendo o filme agora é ${nome}.`);
+      return false;
+    }
+    return true;
+  }
+
+  mexerNoCinema(att, msg, negar, admin) {
+    if (!this.noCinema(att)) return negar('Chegue no cinema primeiro.');
+    const c = this.cine();
+    if (msg.a === 'pegar') return this.minhaVez(att, negar);
+    if (msg.a === 'largar') return c && (c.dono === att.membro || admin) && this.salvarCine(null);
+    if (msg.a !== 'filme' || !this.minhaVez(att, negar)) return;
+    const f = msg.filme || {};
+    const titulo = limpar(f.titulo, 120);
+    if (!titulo || !Number.isInteger(f.id) || f.id < 1) return negar('Não deu para ler esse filme. Tente abrir a página dele de novo.');
+    this.salvarCine({ dono: att.membro, filme: {
+      id: f.id, tipo: f.tipo === 'tv' ? 'tv' : 'movie', titulo,
+      ano: /^\d{4}$/.test(f.ano) ? f.ano : '',
+      poster: /^[\w-]{8,80}\.(jpg|png|webp)$/.test(f.poster) ? f.poster : null,
+    } });
+  }
+
   // ── TV (YouTube) de cada cômodo ────────────────────────────────────────────
   // { fila: [{ k, id, titulo, quem }], tocando, pos, desde, auto }: o primeiro da fila é o
   // que está passando; pos é o segundo do vídeo no instante "desde".
@@ -442,6 +521,7 @@ export class Grupo extends DurableObject {
   async tv(att, msg, negar) {
     const zona = att.casa && Casa.zonaEm(this.planta(), att.casa.x, att.casa.y);
     if (!zona || !Casa.temTv(this.planta(), zona)) return negar('Este cômodo não tem TV.');
+    if (zona === 'cinema' && !this.minhaVez(att, negar)) return;
     const agora = Date.now();
     let t = this.tvs().get(zona) || { fila: [], tocando: true, pos: 0, desde: agora };
     const pos = this.tvPublica(t).pos;
@@ -504,6 +584,8 @@ export class Grupo extends DurableObject {
       membros: this.todosMembros(),
       canais: this.canaisVisiveis(estado, membroId),
       quartos: this.quartos(),
+      comuns: this.comuns(),
+      cine: this.cine(),
       sinuca: this.sinuca(),
       tvs: Object.fromEntries([...this.tvs()].map(([z, t]) => [z, this.tvPublica(t)])),
       iceServers: await iceServers(this.env),
@@ -573,6 +655,7 @@ export class Grupo extends DurableObject {
         const canal = this.canal(msg.canal);
         if (!canal || canal.tipo !== 'voz' || !podeVerCanal(estado, eu, canal)) return;
         Object.assign(att, { voz: canal.id, stream: false, casa: null });
+        this.largarCine(eu);
         break;
       }
 
@@ -581,6 +664,7 @@ export class Grupo extends DurableObject {
         Object.assign(att, { voz: null, stream: false, casa: null, mao: null });
         ws.serializeAttachment(att);
         this.largarTaco(eu);
+        this.largarCine(eu);
         this.ocupacaoTv(zona);
         break;
       }
@@ -593,6 +677,10 @@ export class Grupo extends DurableObject {
       case 'stream':
         if (!att.voz) return;
         if (msg.ativo && !pode(P.TRANSMITIR)) return negar('Você não tem permissão para transmitir.');
+        if (msg.ativo && this.noCinema(att) && !this.minhaVez(att, negar)) {
+          ws.send(JSON.stringify({ type: 'cine', cine: this.cine() }));
+          return;
+        }
         att.stream = !!msg.ativo;
         break;
 
@@ -613,6 +701,7 @@ export class Grupo extends DurableObject {
         const casa = volta ? { x, y, d: 0 } : Casa.inicio(p, this.quartoDe(eu));
         Object.assign(att, { voz: 'casa', stream: false, casa, mudo: !!msg.mudo, surdo: !!msg.surdo });
         ws.serializeAttachment(att);
+        if (!this.noCinema(att)) this.largarCine(eu);
         this.ocupacaoTv(Casa.zonaEm(p, casa.x, casa.y));
         break;
       }
@@ -638,6 +727,23 @@ export class Grupo extends DurableObject {
         ws.serializeAttachment(att);
         this.broadcast({ type: 'gole', id: eu, mao: att.mao });
         return;
+
+      case 'cine':
+        this.mexerNoCinema(att, msg, negar, pode(P.GERENCIAR_GRUPO));
+        return;
+
+      case 'comodo-decorar': { // itens nulo = volta ao padrão
+        if (!pode(P.GERENCIAR_GRUPO)) return negar('Só quem administra a casa pode arrumar os cômodos.');
+        if (!Casa.ARRUMAVEIS.includes(msg.zona)) return;
+        const k = this.planta().porId.get(msg.zona);
+        const comuns = this.comuns();
+        if (Array.isArray(msg.itens)) comuns[k.id] = { w: k.w, itens: Casa.limparComum(k, msg.itens) };
+        else delete comuns[k.id];
+        this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', 'comuns', JSON.stringify(comuns));
+        this.enviarQuartos();
+        this.ocupacaoTv(k.id);
+        return;
+      }
 
       case 'sinuca':
         this.jogarSinuca(att, msg, negar);
@@ -902,6 +1008,7 @@ export class Grupo extends DurableObject {
     queueMicrotask(() => {
       this.broadcastEstado(membro, ws);
       this.largarTaco(membro, ws);
+      this.largarCine(membro, ws);
       if (casa) this.ocupacaoTv(Casa.zonaEm(this.planta(), casa.x, casa.y), ws);
     });
   }
