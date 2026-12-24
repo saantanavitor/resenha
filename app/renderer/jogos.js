@@ -5,14 +5,18 @@
 
 const minhaMao = () => { const c = conexaoAtiva(); return c?.membros.get(c.eu)?.mao || null; };
 
-function abrirGeladeira() {
+// O balcão do bar abre a mesma janela, com o cardápio dele.
+function abrirGeladeira(bar = false) {
   const mao = minhaMao();
-  $('glItens').replaceChildren(...Casa.COMIDAS.map((k, i) => h('button', {
+  $('glTitulo').textContent = bar ? 'O que vai ser hoje?' : 'O que vai querer?';
+  const cardapio = Casa.COMIDAS.map((k, i) => [k, i]).filter(([k]) => (bar ? k.bar : k.bar !== 1));
+  if (bar) cardapio.sort(([a], [b]) => a.bar - b.bar);
+  $('glItens').replaceChildren(...cardapio.map(([k, i]) => h('button', {
     class: 'dec-item' + (mao?.i === i ? ' sel' : ''),
     onclick: () => {
       conexaoAtiva().enviar({ type: 'pegar', i });
       $('modalGeladeira').hidden = true;
-      toast(`Você pegou: ${k.nome}. Aperte Q para ${k.come ? 'dar uma mordida' : 'dar um gole'}.`, 4000);
+      toast(`${bar ? 'Saindo' : 'Você pegou'}: ${k.nome}. Aperte Q para ${k.come ? 'dar uma mordida' : 'dar um gole'}.`, 4000);
     },
   }, Pixel.peca('mao_' + k.t, 0), h('span', {}, k.nome))));
   $('glGuardar').hidden = !mao;
@@ -439,7 +443,7 @@ $('mapaTela').onclick = (e) => {
   mundo.irAte(Math.floor((e.clientX - r.left) / vistaMapa.e + vistaMapa.x0), Math.floor((e.clientY - r.top) / vistaMapa.e));
 };
 
-const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', cozinha: '#d98c6a', banheiro: '#8fd6ea', sala: '#d0965d' };
+const CORES_COMODO = { corredor: '#c98d55', quintal: '#6dab4f', jogos: '#4b4580', cinema: '#7a3552', cozinha: '#d98c6a', banheiro: '#8fd6ea', sala: '#d0965d', bar: '#a8593f' };
 
 function renderMapa() {
   const ver = mapaLigado && emCasa() && !!mundo?.planta && !decoracao;

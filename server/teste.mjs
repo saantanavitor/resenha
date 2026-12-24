@@ -169,6 +169,26 @@ assert.deepEqual(Casa.acompanhar(a.planta, p50, eu), Casa.inicio(p50, 0));
 assert.deepEqual(Casa.acompanhar(p50, a.planta, Casa.inicio(p50, 49)), null);
 assert.deepEqual(Casa.acompanhar(a.planta, p50, { x: 20, y: 5, d: 0 }), { x: 20, y: 5, d: 0 });
 
+// Bar: dá para chegar do quarto, pedir no balcão e pôr música na jukebox (a fila do cômodo "bar")
+a.msgs.length = b.msgs.length = 0;
+const c1 = await api('entrar', { nome: 'Cida', convite: ana.convite });
+const c = new Cliente(c1);
+await c.espera('init');
+c.enviar({ type: 'casa-entrar' });
+c.pos = (await a.espera('membro', (m) => m.membro.id === c.id && m.membro.casa)).membro.casa;
+c.ir(23, 30);
+await a.espera('m', (m) => m.id === c.id && m.x === 23 && m.y === 30);
+assert.equal(Casa.zonaEm(c.planta, 23, 30), 'bar');
+const chopp = Casa.COMIDAS.findIndex((k) => k.t === 'chopp');
+c.enviar({ type: 'pegar', i: chopp });
+assert.equal((await a.espera('membro', (m) => m.membro.id === c.id && m.membro.mao)).membro.mao.i, chopp);
+c.enviar({ type: 'gole' });
+assert.equal((await a.espera('gole')).mao.n, Casa.GOLES - 1);
+c.enviar({ type: 'tv', acao: 'por', video: 'jNQXAC9IVRw' });
+assert.equal((await a.espera('tv', (m) => m.zona === 'bar')).tv.fila.length, 1);
+a.enviar({ type: 'expulsar', membro: c.id });
+await a.espera('quartos', (m) => m.quartos.length === 2);
+
 // Expulsar libera o quarto
 a.enviar({ type: 'expulsar', membro: b.id });
 assert.equal((await a.espera('quartos', (m) => m.quartos.length === 1)).quartos[0].dono, a.id);

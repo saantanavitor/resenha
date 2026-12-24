@@ -1,0 +1,18 @@
+# O bot do Resenha avisa no Discord quando uma versão nova é publicada nas Releases.
+# Settings → Secrets and variables → Actions: segredo DISCORD_TOKEN (do bot) e variável DISCORD_CANAL (nome do canal).
+name: Avisar no Discord
+on:
+  release:
+    types: [published]
+permissions:
+  contents: read
+jobs:
+  avisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: node .github/avisar-discord.mjs
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_CANAL: ${{ vars.DISCORD_CANAL }}

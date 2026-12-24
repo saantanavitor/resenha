@@ -285,6 +285,8 @@ function usar() {
   if (u.uso === 'tv') abrirTv();
   if (u.uso === 'avatar') abrirAvatar();
   if (u.uso === 'geladeira') abrirGeladeira();
+  if (u.uso === 'bar') abrirGeladeira(true);
+  if (u.uso === 'jukebox') abrirTv();
   if (u.uso === 'sinuca') abrirSinuca();
   if (u.uso === 'violao') abrirViolao();
   if (u.uso === 'tela') $('btnTransmitir').click();
@@ -544,7 +546,7 @@ $('tvFechar').onclick = () => {
   tvAberta = false;
   tvFechadaEm = t ? `${zonaAtual}/${t.fila[0].k}` : null;
   renderTv();
-  if (t?.tocando) toast('TV desligada só para você. Clique em TV para voltar a assistir.');
+  if (t?.tocando) toast(zonaAtual === 'bar' ? 'Jukebox desligada só para você. Clique em TV para voltar a ouvir.' : 'TV desligada só para você. Clique em TV para voltar a assistir.');
 };
 
 function renderTv() {
@@ -576,10 +578,10 @@ function renderTv() {
   marcar($('tvPainel'), 'mini', mini);
   $('tvMinimizar').hidden = !video;
   $('tvMinimizar').textContent = mini ? '▴' : '–';
-  $('tvMinimizar').title = mini ? 'Abrir a TV e a fila' : 'Minimizar';
+  $('tvMinimizar').title = mini ? (zonaAtual === 'bar' ? 'Abrir a jukebox e a fila' : 'Abrir a TV e a fila') : 'Minimizar';
   if (!visivel) return;
 
-  $('tvTitulo').textContent = video ? video.titulo : `TV: ${nomeComodo(zonaAtual)}`;
+  $('tvTitulo').textContent = video ? video.titulo : zonaAtual === 'bar' ? 'Jukebox do bar' : `TV: ${nomeComodo(zonaAtual)}`;
   if (video) {
     $('tvTocar').title = t.tocando ? 'Pausar' : 'Continuar';
     $('tvTocar').innerHTML = `<svg viewBox="0 0 24 24"><path d="${t.tocando ? 'M6 4h4v16H6z M14 4h4v16h-4z' : 'M7 4v16l13-8z'}" /></svg><span>${$('tvTocar').title}</span>`;
@@ -672,6 +674,7 @@ function miniatura(id) {
 function atualizarTelas() {
   const c = conexaoAtiva();
   mundo.telas.clear();
+  mundo.tocando = new Set([...(c?.tvs || [])].filter(([, t]) => t.tocando).map(([z]) => z));
   for (const [z, t] of c?.tvs || []) {
     mundo.telas.set(z, miniatura(t.fila[0].id));
   }

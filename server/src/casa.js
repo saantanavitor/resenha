@@ -98,6 +98,8 @@ globalThis.Casa = (() => {
     sinuca: { w: 4, h: 2, uso: 'sinuca' }, pebolim: { w: 2, h: 1 }, cadeira_cinema: { w: 1, h: 1, giros: 1, senta: 1 }, pipoqueira: { w: 1, h: 1 },
     churrasqueira: { w: 2, h: 1 }, piscina: { w: 5, h: 4, onde: 'tapete' }, boia: { w: 1, h: 1, livre: 1 }, arvore: { w: 2, h: 1 },
     arbusto: { w: 1, h: 1 }, varal: { w: 3, h: 1 }, cerca: { w: 1, h: 1 }, cerca_v: { w: 1, h: 1 }, capacho: { w: 1, h: 1, onde: 'tapete' },
+    balcao_bar: { w: 6, h: 1, uso: 'bar' }, prateleira_bar: { w: 5, h: 0, onde: 'parede' }, neon_bar: { w: 3, h: 0, onde: 'parede' }, // arte/bar.py
+    jukebox: { w: 1, h: 1, uso: 'jukebox' }, barril: { w: 1, h: 1 }, pista: { w: 3, h: 3, onde: 'tapete' },
   };
 
   // Estes também têm as 4 posições (a mesma lista está em GIRAM, no arte/moveis.py).
@@ -125,11 +127,15 @@ globalThis.Casa = (() => {
     corPet: TINTAS,
   };
 
-  // O que dá para pegar na geladeira. A arte é mao_<t>, em arte/pets.py.
+  // O que dá para pegar na geladeira ou pedir no bar (bar: 1 = só no bar, 2 = nos dois). A arte é
+  // mao_<t>, em arte/pets.py e arte/bar.py. O número de cada um vai pela rede: novidades só no fim.
   const COMIDAS = [
-    { t: 'cerveja', nome: 'Cerveja' }, { t: 'refri', nome: 'Refrigerante' }, { t: 'agua', nome: 'Água' }, { t: 'suco', nome: 'Suco' },
+    { t: 'cerveja', nome: 'Cerveja', bar: 2, alcool: 1 }, { t: 'refri', nome: 'Refrigerante', bar: 2 }, { t: 'agua', nome: 'Água', bar: 2 }, { t: 'suco', nome: 'Suco' },
     { t: 'energetico', nome: 'Energético' }, { t: 'cafe', nome: 'Café' }, { t: 'sanduiche', nome: 'Sanduíche', come: 1 },
     { t: 'pizza', nome: 'Pizza', come: 1 }, { t: 'sorvete', nome: 'Sorvete', come: 1 }, { t: 'banana', nome: 'Banana', come: 1 },
+    { t: 'chopp', nome: 'Chopp', bar: 1, alcool: 1 }, { t: 'caipirinha', nome: 'Caipirinha', bar: 1, alcool: 1.5 },
+    { t: 'cachaca', nome: 'Cachaça', bar: 1, alcool: 2 }, { t: 'vinho', nome: 'Vinho', bar: 1, alcool: 1 },
+    { t: 'coxinha', nome: 'Coxinha', bar: 1, come: 1 }, { t: 'batata', nome: 'Batata frita', bar: 1, come: 1 }, { t: 'espetinho', nome: 'Espetinho', bar: 1, come: 1 },
   ];
   const GOLES = 5; // quantas vezes dá para beber ou morder
 
@@ -167,8 +173,9 @@ globalThis.Casa = (() => {
   // Linhas: 0-1 parede | 2-8 cômodos de cima | 9-10 parede | 11-13 corredor | 14-15 parede |
   // 16-22 cômodos de baixo | 23-24 parede de fora. Os quartos crescem para a direita, em
   // pares (um em cima, um embaixo), conforme entram moradores. A sala de jogos e o cinema
-  // também crescem, e empurram os quartos para a direita.
-  const ALTURA = 25;
+  // também crescem, e empurram os quartos para a direita. Nos fundos do quintal fica o bar
+  // (27-33), aberto para ele: por crescer para baixo, não mexe no lugar do resto da casa.
+  const ALTURA = 37;
   const QW = 8;
   const QH = 7;
   const PORTA_Q = 3; // a porta do quarto, contando da esquerda dele
@@ -186,13 +193,14 @@ globalThis.Casa = (() => {
   }
 
   const COMUNS = [
-    { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 22, aberto: true, piso: 'pis_grama' },
+    { id: 'quintal', nome: 'Quintal', x: 1, y: 2, w: 12, h: 32, aberto: true, piso: 'pis_grama' },
     { id: 'corredor', nome: 'Corredor', x: 13, y: 11, w: 0, h: 3, aberto: true, piso: 'pis_madeira', parede: 'par_listras', cor: 4 },
     { id: 'sala', nome: 'Sala', x: 14, y: 2, w: 16, h: 7, piso: 'pis_madeira', parede: 'par_listras', cor: 4, porta: { x: 20, y: 9, w: 3 } },
     { id: 'cozinha', nome: 'Cozinha', x: 14, y: 16, w: 10, h: 7, piso: 'pis_xadrez', parede: 'par_azulejo', porta: { x: 17, y: 14, w: 3 } },
     { id: 'banheiro', nome: 'Banheiro', x: 25, y: 16, w: 5, h: 7, piso: 'pis_azulejo', parede: 'par_azulejo', porta: { x: 27, y: 14, w: 1 } },
     { id: 'jogos', nome: 'Sala de jogos', x: 31, y: 2, w: 13, h: 7, piso: 'pis_jogos', parede: 'par_lisa', cor: 6, porta: { x: 36, y: 9, w: 3 } },
     { id: 'cinema', nome: 'Cinema', x: 31, y: 16, w: 13, h: 7, piso: 'pis_carpete', parede: 'par_escura', porta: { x: 31, y: 14, w: 3 } },
+    { id: 'bar', nome: 'Bar', x: 13, y: 27, w: 17, h: 7, piso: 'pis_taco', parede: 'par_tijolo' },
   ];
 
   // [móvel, x, y, giro, cor]. Na parede, y é a primeira linha do chão abaixo dela.
@@ -218,9 +226,15 @@ globalThis.Casa = (() => {
     ['piscina', 2, 4], ['boia', 3, 5], ['cadeira_bar', 8, 5, 1], ['cadeira_bar', 8, 7, 1], ['caixa_som', 8, 2], ['churrasqueira', 10, 2], ['cooler', 12, 2],
     ['arbusto', 1, 2], ['arbusto', 2, 2], ['arbusto', 6, 2], ['varal', 2, 10], ['arvore', 1, 14], ['arvore', 10, 21], ['rede', 2, 20, 0, 5],
     ['mesa_bar', 9, 16], ['cadeira_bar', 8, 16, 3], ['cadeira_bar', 10, 16, 1], ['cadeira_bar', 9, 15, 0], ['cadeira_bar', 9, 17, 2],
-    ['mesa_bar', 5, 16], ['cadeira_bar', 4, 16, 3], ['cadeira_bar', 6, 16, 1], ['cadeira_bar', 5, 17, 2], ['arbusto', 12, 23], ['arbusto', 7, 23], ['arbusto', 1, 23],
+    ['mesa_bar', 5, 16], ['cadeira_bar', 4, 16, 3], ['cadeira_bar', 6, 16, 1], ['cadeira_bar', 5, 17, 2], ['arbusto', 6, 23], ['arbusto', 1, 23],
+    ['arvore', 1, 27], ['arbusto', 1, 33], ['arbusto', 7, 33], ['arbusto', 12, 33], ['barril', 12, 26], ['mesa_bar', 5, 29], ['cadeira_bar', 4, 29, 3], ['cadeira_bar', 6, 29, 1], ['puff', 3, 31, 0, 2],
+    // Bar
+    ['pista', 14, 28], ['jukebox', 15, 27], ['neon_bar', 16, 27], ['prateleira_bar', 20, 27], ['balcao_bar', 20, 29], ['dardos', 26, 27], ['poster2', 27, 27], ['barril', 28, 27], ['barril', 29, 27],
+    ['cadeira_bar', 20, 30, 2], ['cadeira_bar', 21, 30, 2], ['cadeira_bar', 22, 30, 2], ['cadeira_bar', 23, 30, 2], ['cadeira_bar', 24, 30, 2], ['cadeira_bar', 25, 30, 2],
+    ['mesa_bar', 18, 32], ['cadeira_bar', 17, 32, 3], ['cadeira_bar', 19, 32, 1], ['mesa_bar', 23, 32], ['cadeira_bar', 22, 32, 3], ['cadeira_bar', 24, 32, 1],
+    ['mesa_bar', 28, 31], ['cadeira_bar', 27, 31, 3], ['cadeira_bar', 29, 31, 1], ['cadeira_bar', 28, 32, 2], ['coqueirinho', 29, 33], ['planta', 13, 33],
   ];
-  const PEDRAS = [[6, 11, 8, 3], [7, 2, 6, 2], [8, 14, 4, 5]]; // caminho de pedra no quintal
+  const PEDRAS = [[6, 11, 8, 3], [7, 2, 6, 2], [8, 14, 4, 5], [8, 19, 2, 7], [8, 26, 5, 6]]; // caminho de pedra no quintal
 
   const decorPadrao = (n) => ({
     parede: ['par_lisa', 'par_listras'][n % 2],

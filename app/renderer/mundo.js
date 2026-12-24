@@ -366,7 +366,15 @@ class Mundo {
     const p = this.pessoas.get(id);
     if (!p) return;
     p.bebeu = { i: p.mao?.i ?? mao?.i, t: performance.now() };
+    const item = Casa.COMIDAS[p.bebeu.i];
+    // Água, refri e comida ajudam a passar.
+    if (item) p.alcool = { n: Math.max(0, Math.min(8, this.alcoolDe(p) + (item.alcool || -0.5) / Casa.GOLES)), t: performance.now() };
     p.mao = mao;
+  }
+
+  // Quantas doses a pessoa ainda tem no corpo: passa uma a cada dois minutos.
+  alcoolDe(p) {
+    return p.alcool ? Math.max(0, p.alcool.n - (performance.now() - p.alcool.t) / 120000) : 0;
   }
 
   nota(id) {
@@ -665,12 +673,16 @@ class Mundo {
 
     for (const r of Casa.PEDRAS) piso('pis_pedra', r[0] * T, r[1] * T, r[2] * T, r[3] * T);
     const casa = p.comodos.filter((k) => k.id !== 'quintal');
+    const aberto = (k) => k.id === 'corredor' || k.id === 'bar'; // sem parede do lado do quintal
     for (const k of casa) {
-      const meio = k.id === 'corredor' ? [k.x * T + 16, k.w * T] : [(k.x - 0.5) * T, (k.w + 1) * T];
+      const meio = aberto(k) ? [k.x * T + 16, k.w * T] : [(k.x - 0.5) * T, (k.w + 1) * T];
       piso(k.piso, meio[0], k.y * T, meio[1], k.h * T);
     }
-    for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (k.id === 'corredor' ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
+    for (const k of casa) parede(k.parede, k.cor, (k.x - 0.5) * T + (aberto(k) ? T : 0), (k.x + k.w + 0.5) * T, k.y * T);
     parede('par_tijolo', 0, 13.5 * T, (p.largura - 0.5) * T, 25 * T);
+    const bar = p.porId.get('bar');
+    parede(bar.parede, 0, 13.5 * T, (bar.x + bar.w) * T + 22, bar.y * T);
+    parede('par_tijolo', 0, 13.5 * T, (bar.x + bar.w) * T + 22, (bar.y + bar.h + 2) * T);
     for (const k of casa) if (k.porta) piso('pis_madeira', k.porta.x * T, k.porta.y * T, k.porta.w * T, 2 * T);
     // Paredes em pé: as de cima e as de baixo do corredor
     const xs = new Set(casa.filter((k) => k.porta).flatMap((k) => [`${k.x - 1},${k.y}`, `${k.x + k.w},${k.y}`]));
@@ -680,6 +692,7 @@ class Mundo {
       else coluna(x, 448, 746);
     }
     coluna(p.largura - 1, 0, 746);
+    coluna(bar.x + bar.w, (bar.y - 2) * T, (bar.y + bar.h + 2) * T - 54);
     const s = Pixel.itens.par_tijolo;
     g.drawImage(Pixel.folha(), s.x, s.y + 10, 12, s.h - 10, 13 * T + 10, 298, 12, 54);
 
@@ -708,10 +721,10 @@ class Mundo {
     }
     // Cerca do quintal
     const cerca = (t, x, y) => { const sp = Pixel.itens[t]; this.objetos.push({ sp, folha: Pixel.folha(), x: x * T + sp.ox, y: y * T + sp.oy, prof: (y + 1) * T }); };
-    for (let x = 1; x <= 12; x++) { cerca('cerca', x, 1); cerca('cerca', x, 24); }
-    for (let y = 1; y <= 24; y++) cerca('cerca_v', 0, y);
+    for (let x = 1; x <= 12; x++) { cerca('cerca', x, 1); cerca('cerca', x, 34); }
+    for (let y = 1; y <= 34; y++) cerca('cerca_v', 0, y);
     // Árvores fora da casa
-    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 28], [22, 29], [37, 28], [51, 29], [64, 28], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
+    for (const [x, y] of [[-4, 3], [-6, 11], [-3, 19], [4, -3], [15, -3], [27, -4], [40, -3], [53, -4], [66, -3], [8, 38], [22, 39], [37, 28], [51, 29], [64, 28], [p.largura + 2, 5], [p.largura + 4, 14], [p.largura + 1, 22]]) cerca('arvore', x, y);
     this.base = c;
     this.grama = null;
   }
@@ -846,7 +859,8 @@ class Mundo {
     let pose = 0;
     let d = p.d;
     let y = Math.round(p.py * 32) + 24;
-    const x = Math.round(p.px * 32) + 16;
+    const zonzo = Math.min(1, Math.max(0, (this.alcoolDe(p) - 2) / 3)); // depois de duas doses, balança
+    const x = Math.round(p.px * 32 + 16 + (zonzo ? Math.sin(agora / 380 + p.px) * 4 * zonzo : 0));
     if (assento != null && assento !== false) { pose = 3; d = assento; y -= 8; }
     else if (!parado) pose = [1, 0, 2, 0][Math.floor(p.fase * 2.4) % 4];
     else if (p.emote && p.emote.e === 0 && agora - p.emote.t < 2200) { pose = Math.floor(agora / 180) % 2 ? 4 : 0; d = 0; }
@@ -899,14 +913,13 @@ class Mundo {
     const x1 = 13 * 32 + 10;
     const x2 = (this.planta.largura - 1) * 32 + 22;
     g.fillStyle = `rgba(24,18,74,${forca})`;
-    g.fillRect(ox, oy, Math.max(0, x1 - ox), h + 1);
-    g.fillRect(Math.max(ox, x2), oy, Math.max(0, ox + w - Math.max(ox, x2)) + 1, h + 1);
-    const a = Math.max(ox, x1);
-    const b = Math.min(ox + w + 1, x2);
-    if (b > a) {
-      g.fillRect(a, oy, b - a, Math.max(0, -oy));
-      g.fillRect(a, Math.max(oy, 800), b - a, Math.max(0, oy + h + 1 - Math.max(oy, 800)));
-    }
+    // Escurece tudo, menos dentro da casa e do bar.
+    const bar = this.planta.porId.get('bar');
+    g.beginPath();
+    g.rect(ox, oy, w + 1, h + 1);
+    g.rect(x1, 0, x2 - x1, 800);
+    g.rect(13.5 * 32, 800, (bar.x + bar.w) * 32 + 22 - 13.5 * 32, (bar.y + bar.h + 2) * 32 - 800);
+    g.fill('evenodd');
   }
 
   desenharGrade(g) {
@@ -991,13 +1004,28 @@ class Mundo {
       }
     }
 
+    // Notas saindo da jukebox enquanto toca
+    if (this.tocando?.has('bar')) {
+      const j = this.planta.itens.find((i) => i.t === 'jukebox');
+      for (let k = 0; k < 3; k++) {
+        const t = (agora / 2400 + k / 3) % 1;
+        const [x, y] = tela((j.x + 0.5) * 32 + Math.sin(t * 7 + k * 2) * 12, j.y * 32 - 26 - t * 34);
+        g.globalAlpha = Math.sin(t * Math.PI);
+        fonte(17);
+        g.fillStyle = ['#ffd978', '#ff8fc4', '#8fe3ec'][k];
+        g.fillText(k % 2 ? '♫' : '♪', x, y);
+      }
+      g.globalAlpha = 1;
+      g.fillStyle = '#fff';
+    }
+
     const ordem = [...this.pessoas.values()].sort((a, b) => a.py - b.py);
     for (const p of ordem) {
       if (this.escondida(p)) continue;
       const [x, y0] = tela(p.px * 32 + 16, p.topo ?? p.py * 32);
       let y = y0 - 9 * dpr;
       const fala = this.cbs.falando?.(p.id);
-      const lh = pilula(p.nome + (p.surdo ? ' 🎧' : ''), x, y, {
+      const lh = pilula(p.nome + (this.alcoolDe(p) > 3 ? ' 🥴' : '') + (p.surdo ? ' 🎧' : ''), x, y, {
         fundo: fala ? '#2f7d4a' : p.id === this.eu ? 'rgba(160,82,45,.92)' : 'rgba(43,29,47,.85)',
         sinal: fala ? '#b6ffc9' : p.mudo || p.surdo ? '#ff6b5e' : null,
       });
@@ -1025,7 +1053,7 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
+      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão' }[uso.uso];
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
