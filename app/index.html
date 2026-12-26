@@ -1,0 +1,471 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy"
+  content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://image.tmdb.org; frame-src http: https:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="theme-color" content="#2b1d2f">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Resenha">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Resenha</title>
+<link rel="stylesheet" href="styles.css?v=2.7.0">
+</head>
+<body>
+<div class="titlebar"><span class="brand">Resenha</span></div>
+
+<div class="app" id="app">
+  <main class="casa" id="casa">
+    <canvas id="mundo" aria-label="Mapa da casa"></canvas>
+
+    <!-- Topo: casa, cômodo e transmissões -->
+    <header class="topo" id="topo">
+      <button class="placa" id="grupoHeader" title="Opções da casa"><span id="grupoNome">Resenha</span><span id="conviteChip">▾</span></button>
+      <div class="placa comodo" id="comodo" hidden><b id="comodoNome"></b><span id="comodoInfo"></span></div>
+      <button class="placa" id="btnArrumar" title="Mudar os móveis deste cômodo de lugar, para todo mundo" hidden>Arrumar</button>
+      <span class="conexao" id="conexao"></span>
+      <div class="vivos" id="vivos"></div>
+    </header>
+
+    <!-- Transmissão em destaque -->
+    <section class="palco-foco painel-jogo" id="palcoFoco" hidden>
+      <div class="telas" id="telas"></div>
+      <div class="foco-barra">
+        <span class="stats">Clique em uma tela para destacar</span>
+        <span class="espaco"></span>
+        <button class="btn small secundario" id="btnExpandir" title="Aumentar ou diminuir esta área">Ampliar</button>
+      </div>
+    </section>
+
+    <!-- Mini-mapa -->
+    <section class="mapa painel-jogo" id="mapa" hidden>
+      <canvas id="mapaTela" title="Clique para ir até lá"></canvas>
+      <button class="x" id="mapaFechar" title="Esconder o mapa (N)" aria-label="Esconder o mapa">×</button>
+    </section>
+
+    <!-- Alguém tocando violão no cômodo: volume só para mim -->
+    <label class="placa violao-ouvir" id="violaoOuvir" title="Volume só para você" hidden>🎸 <span id="voNome"></span> <input type="range" id="voVolume" min="0" max="100" step="5" aria-label="Volume do violão, só para você"> <span id="voTxt"></span></label>
+
+    <!-- TV do cômodo (YouTube) -->
+    <section class="tv-painel painel-jogo" id="tvPainel" hidden>
+      <header><div class="tv-nome"><b id="tvTitulo">TV</b><small id="tvSub"></small></div><button class="x" id="tvMinimizar" title="Minimizar" hidden>–</button><button class="x" id="tvFechar" title="Fechar">×</button></header>
+      <div class="tv-video" id="tvVideo" hidden></div>
+      <div class="tv-capa" id="tvCapa"></div>
+      <div id="tvControles" hidden>
+        <input type="range" id="tvTempo" min="0" max="1" step="1" value="0" aria-label="Posição do vídeo">
+        <div class="linha tv-botoes">
+          <button class="btn small" id="tvTocar">Pausar</button>
+          <button class="btn small secundario" id="tvPular" title="Pular"><svg viewBox="0 0 24 24"><path d="M5 4v16l11-8z M17 4h3v16h-3z" /></svg><span>Pular</span></button>
+          <button class="btn small secundario" id="tvDesligar">Desligar</button>
+          <span class="espaco"></span>
+          <button class="btn small secundario" id="tvCheia" title="Tela cheia"><svg viewBox="0 0 24 24"><path d="M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5" /></svg><span>Sair da tela cheia</span></button>
+          <label class="volume" title="Volume só para você">🔊 <input type="range" id="tvVolume" min="0" max="100" step="1" aria-label="Volume da TV"></label>
+        </div>
+      </div>
+      <form class="linha" id="tvForm">
+        <input id="tvLink" placeholder="Cole um link do YouTube" autocomplete="off" aria-label="Link do YouTube">
+        <button class="btn">Pôr na fila</button>
+      </form>
+      <div class="tv-lista" id="tvFila"></div>
+    </section>
+
+    <!-- Decoração do quarto -->
+    <section class="decorar painel-jogo" id="decorar" hidden>
+      <header><b id="decTitulo">Decorar meu quarto</b><span class="espaco"></span><button class="x" id="decFechar" title="Cancelar">×</button></header>
+      <div id="decSuperficies">
+      <div class="dec-linha"><span>Parede</span><select id="decParede" aria-label="Tipo de parede"></select><select id="decPiso" aria-label="Piso"></select></div>
+      <div class="cores" id="decCorParede" aria-label="Cor da parede"></div>
+      </div>
+      <div class="abas" id="decAbas">
+        <button class="aba ativa" data-dec="chao">Móveis</button><button class="aba" data-dec="tapete">Tapetes</button><button class="aba" data-dec="parede">Parede</button>
+      </div>
+      <div class="dec-itens" id="decItens"></div>
+      <div class="dec-linha"><span>Cor</span><div class="cores" id="decCorItem"></div></div>
+      <p class="dica" id="decDica"></p>
+      <div class="linha"><button class="btn small secundario" id="decDesfazer">Desfazer</button><button class="btn small secundario" id="decPadrao">Voltar ao padrão</button><span class="espaco"></span><button class="btn" id="decSalvar">Salvar</button></div>
+    </section>
+
+    <!-- Botões em cima do móvel selecionado -->
+    <div class="dec-barra" id="decBarra" hidden>
+      <button id="decGirar"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8 M21 3v5h-5" /></svg><span>Girar</span><kbd>R</kbd></button>
+      <button id="decExcluir" class="perigo"><svg viewBox="0 0 24 24"><path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5" /></svg><span>Excluir</span><kbd>Del</kbd></button>
+    </div>
+
+    <!-- Porta de casa -->
+    <section class="portaria" id="portaria" hidden>
+      <div class="painel-jogo portaria-caixa">
+        <canvas id="portariaAvatar" width="48" height="60"></canvas>
+        <h1 id="portariaTitulo"></h1>
+        <p id="portariaInfo"></p>
+        <button class="btn grande" id="btnEntrarCasa">Entrar em casa</button>
+        <button class="btn secundario" id="btnPortariaAvatar">Mudar meu visual</button>
+      </div>
+    </section>
+
+    <section class="portaria" id="semGrupo" hidden>
+      <div class="painel-jogo portaria-caixa">
+        <h1>Bem-vindo ao Resenha</h1>
+        <p>Uma república para você e seus amigos: cada um com o seu quarto, e a sala, o cinema e o quintal para todo mundo.</p>
+        <div id="sgPc"><button class="btn grande" id="btnComecar">Começar</button></div>
+        <form id="sgWeb" hidden>
+          <p>Já mora na casa? No Resenha do PC, abra Ajustes, depois Conectar meu celular, e leia o QR code ou digite o código aqui.</p>
+          <input id="ccCodigo" class="mono" placeholder="Código do PC" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Código do PC">
+          <div class="erro" id="ccErro"></div>
+          <button class="btn grande" id="ccOk">Conectar</button>
+          <button class="btn secundario" type="button" id="ccConvite">Sou novo e tenho um convite</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- No celular: o que as teclas E e Q fazem -->
+    <div class="acoes-toque so-cel" id="acoes"><button class="btn secundario" id="btnGole" hidden></button><button class="btn" id="btnUsar" hidden></button></div>
+
+    <!-- Barra de baixo -->
+    <nav class="dock" id="dock" hidden>
+      <button class="eu" id="btnEu" title="Mudar meu visual"><span id="meuAvatar"></span><span><b id="meuNome"></b><small id="vozStatus"></small></span></button>
+      <button class="dk" id="btnMudo" title="Silenciar microfone (M)">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0 M12 18v3" /><path class="risco" d="M4 4l16 16" /></svg><span>Microfone</span></button>
+      <button class="dk" id="btnSurdo" title="Desativar áudio">
+        <svg viewBox="0 0 24 24"><path d="M4 15v-3a8 8 0 0 1 16 0v3" /><rect x="3" y="14" width="4" height="6" rx="1.5" /><rect x="17" y="14" width="4" height="6" rx="1.5" /><path class="risco" d="M4 4l16 16" /></svg><span>Áudio</span></button>
+      <button class="dk" id="btnTransmitir" title="Transmitir tela">
+        <svg viewBox="0 0 24 24"><path d="M3 5h18v11H3z M8 20h8 M12 16v4" /></svg><span>Transmitir</span></button>
+      <button class="dk" id="btnTv" title="TV do cômodo: YouTube para todo mundo">
+        <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="12" rx="1" /><path d="M8 3l4 4 4-4 M10.5 10.5v5l4-2.5z" /></svg><span>TV</span></button>
+      <button class="dk" id="btnEmote" title="Reagir (1 a 8)">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M8.5 10v.5 M15.5 10v.5 M8 14.5c2 2.5 6 2.5 8 0" /></svg><span>Reagir</span></button>
+      <button class="dk" id="btnQuarto" title="Meu quarto">
+        <svg viewBox="0 0 24 24"><path d="M3 19v-9 M3 16h18v3 M21 16v-3a3 3 0 0 0-3-3h-7v6 M7 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z" /></svg><span>Meu quarto</span></button>
+      <button class="dk" id="btnMapa" title="Mostrar ou esconder o mini-mapa (N)">
+        <svg viewBox="0 0 24 24"><path d="M9 4L3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z M9 4v13.5 M15 6.5V20" /></svg><span>Mapa</span></button>
+      <button class="dk" id="btnConfig" title="Configurações">
+        <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Ajustes</span></button>
+      <button class="dk perigo" id="btnSairVoz" title="Sair de casa">
+        <svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5 M3 12h11 M10 8l4 4-4 4" /></svg><span>Sair</span></button>
+      <button class="dk so-cel" id="btnChat">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z" /></svg><span id="btnChatTxt">Chat</span></button>
+      <button class="dk so-cel" id="btnMais">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16 M4 12h16 M4 17h16" /></svg><span>Mais</span></button>
+    </nav>
+    <div class="emotes painel-jogo" id="emotes" hidden></div>
+    <button class="abrir-lateral placa" id="btnLateral" title="Mostrar ou esconder o painel (Tab)"></button>
+  </main>
+
+  <!-- Painel lateral -->
+  <aside class="lateral" id="lateral">
+    <div class="abas" id="abasLateral">
+      <button class="aba ativa" data-lado="moradores">Moradores</button>
+      <button class="aba" data-lado="chat">Chat</button>
+      <button class="x so-cel" id="latFechar" aria-label="Fechar">×</button>
+    </div>
+    <div class="moradores" id="membros" data-ladopainel="moradores"></div>
+    <section class="chat" id="chat" data-ladopainel="chat" hidden>
+      <div class="canais" id="canais"></div>
+      <div class="mensagens" id="mensagens"></div>
+      <form class="composer" id="composer">
+        <textarea id="entrada" rows="1" maxlength="2000" placeholder="Mensagem"></textarea>
+        <button class="btn so-cel" id="btnEnviar" type="button">Enviar</button>
+      </form>
+    </section>
+  </aside>
+</div>
+
+<!-- Modal: visual do personagem -->
+<div class="modal" id="modalAvatar" hidden>
+  <div class="modal-caixa larga av-caixa">
+    <h2>Meu visual</h2>
+    <label for="avNome">Apelido</label>
+    <input id="avNome" maxlength="24" autocomplete="off" spellcheck="false">
+    <div class="av-editor">
+      <div class="av-previa"><canvas id="avPrevia" width="48" height="60" title="Arraste para girar"></canvas>
+        <div class="av-giro"><button id="avEsq" title="Girar para a esquerda" aria-label="Girar para a esquerda">‹</button><span id="avLado"></span><button id="avDir" title="Girar para a direita" aria-label="Girar para a direita">›</button></div>
+        <button class="btn small secundario" id="avSorte">Sortear</button></div>
+      <div class="av-lado">
+        <div class="abas"><button class="aba" data-visual="rosto">Rosto e cabelo</button><button class="aba" data-visual="roupas">Roupas</button><button class="aba" data-visual="pet">Pet</button></div>
+        <div class="av-opcoes" id="avOpcoes"></div>
+      </div>
+    </div>
+    <div class="modal-acoes"><button class="btn secundario" id="avCancelar">Cancelar</button><button class="btn" id="avSalvar">Salvar</button></div>
+  </div>
+</div>
+
+<!-- Modal: trocar de quarto -->
+<div class="modal" id="modalQuarto" hidden>
+  <div class="modal-caixa">
+    <h2>Trocar de quarto</h2>
+    <p class="dica">Sua decoração e sua mesa gamer vão junto.</p>
+    <div class="lista-quartos" id="listaQuartos"></div>
+    <div class="modal-acoes"><button class="btn" id="quartoFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: mesa gamer -->
+<div class="modal" id="modalMesa" hidden>
+  <div class="modal-caixa larga av-caixa">
+    <h2>Minha mesa gamer</h2>
+    <div class="av-editor ms-editor">
+      <div class="av-previa"><canvas id="msPrevia" width="80" height="112"></canvas>
+        <div class="av-giro"><button id="msVirar" title="Ver do outro lado" aria-label="Ver do outro lado">⇄</button><span id="msLado"></span></div>
+        <button class="btn small secundario" id="msSorte">Sortear</button></div>
+      <div class="av-lado">
+        <div class="abas"><button class="aba" data-setup="pc">PC e RGB</button><button class="aba" data-setup="monitor">Monitor</button><button class="aba" data-setup="mesa">Mesa e cadeira</button></div>
+        <div class="av-opcoes" id="msOpcoes"></div>
+      </div>
+    </div>
+    <div class="modal-acoes"><button class="btn secundario" id="msCancelar">Cancelar</button><button class="btn" id="msSalvar">Salvar</button></div>
+  </div>
+</div>
+
+<!-- Modal: geladeira -->
+<div class="modal" id="modalCinema" hidden>
+  <div class="modal-caixa cn-vez">
+    <h2 id="cnTitulo"></h2>
+    <p class="dica" id="cnTexto"></p>
+    <div class="cn-filme" id="cnFilme" hidden></div>
+    <div class="modal-acoes" id="cnAcoes"></div>
+  </div>
+</div>
+<div class="modal" id="modalTmdb" hidden>
+  <div class="modal-caixa cn-caixa">
+    <header><button class="btn small secundario" id="tmVoltar">Voltar</button><b id="tmFilme"></b><button class="btn" id="tmEscolher">Colocar em cartaz</button><button class="x" id="tmFechar" title="Fechar">×</button></header>
+    <div class="cn-site" id="tmSite"><span id="tmAviso">Abrindo o TMDB…</span></div>
+    <p class="dica">Títulos e pôsteres vêm do site The Movie Database (TMDB). O Resenha não é endossado nem certificado pelo TMDB.</p>
+  </div>
+</div>
+<div class="modal" id="modalGeladeira" hidden>
+  <div class="modal-caixa larga">
+    <h2 id="glTitulo">O que vai querer?</h2>
+    <div class="ms-tipos gl-itens" id="glItens"></div>
+    <div class="modal-acoes"><button class="btn secundario" id="glGuardar">Guardar o que está na mão</button><button class="btn secundario" id="glFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: sinuca -->
+<div class="modal" id="modalSinuca" hidden>
+  <div class="modal-caixa sn-caixa">
+    <div class="sn-placar" id="snPlacar"></div>
+    <canvas id="snMesa" width="432" height="232"></canvas>
+    <div class="sn-forca"><div id="snForca"></div></div>
+    <p class="sn-aviso" id="snAviso"></p>
+    <div class="modal-acoes"><span class="dica" id="snPlateia">Você está assistindo</span><span class="espaco"></span><button class="btn so-cel" id="snTacar" hidden>Segure para tacar</button><button class="btn" id="snSentar">Entrar na partida</button><button class="btn secundario" id="snNova">Nova partida</button><button class="btn secundario" id="snFechar">Sair da mesa</button></div>
+  </div>
+</div>
+
+<!-- Modal: violão -->
+<div class="modal" id="modalViolao" hidden>
+  <div class="modal-caixa larga">
+    <h2>Violão</h2>
+    <div class="abas"><button class="aba" data-violao="batida">Batida</button><button class="aba" data-violao="dedilhar">Dedilhar</button></div>
+    <p class="dica vl-dica" id="vlDica"></p>
+    <div class="vl-acordes" id="vlAcordes"></div>
+    <div class="vl-cordas" id="vlCordas"></div>
+    <div class="vl-linha" id="vlPainelDed">
+      <div class="vl-padroes" id="vlPadroes"></div>
+      <label>Ritmo <input type="range" id="vlRitmo" min="50" max="180" step="5"></label>
+      <button class="btn small" id="vlAuto">Tocar sozinho</button>
+    </div>
+    <div class="modal-acoes"><label class="vl-perto" title="Para você o som não muda">Volume para quem está perto <input type="range" id="vlPerto" min="0" max="100" step="5"> <span id="vlPertoTxt"></span></label><span class="espaco"></span><button class="btn secundario" id="vlFechar">Guardar o violão</button></div>
+  </div>
+</div>
+
+<!-- Modal: criar / entrar em grupo -->
+<div class="modal" id="modalGrupo" hidden>
+  <div class="modal-caixa">
+    <h2>Criar ou entrar em uma casa</h2>
+    <label for="apelido">Seu apelido</label>
+    <input id="apelido" maxlength="24" autocomplete="off">
+    <div class="abas">
+      <button class="aba ativa" data-aba="entrar">Tenho um convite</button>
+      <button class="aba" data-aba="criar">Criar uma casa</button>
+    </div>
+    <div data-painel="entrar">
+      <label for="convite">Código de convite</label>
+      <input id="convite" maxlength="16" autocomplete="off" placeholder="ex.: k7m2xq9p">
+    </div>
+    <div data-painel="criar" hidden>
+      <label for="nomeGrupo">Nome da casa</label>
+      <input id="nomeGrupo" maxlength="40" autocomplete="off" placeholder="ex.: República dos Brabos">
+    </div>
+    <div class="erro" id="grupoErro"></div>
+    <div class="modal-acoes">
+      <button class="btn secundario" id="grupoCancelar">Cancelar</button>
+      <button class="btn" id="grupoOk">Entrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: escolher tela para transmitir -->
+<div class="modal" id="modalFontes" hidden>
+  <div class="modal-caixa larga">
+    <h2>Transmitir</h2>
+    <div class="abas">
+      <button class="aba ativa" data-fonte="janela">Aplicativos</button>
+      <button class="aba" data-fonte="tela">Telas</button>
+    </div>
+    <div class="fontes" id="fontes"></div>
+    <div class="fonte-opcoes">
+      <label for="fonteSom" class="inline">Som</label>
+      <select id="fonteSom"></select>
+      <select id="fonteQualidade">
+        <option value="720p30">720p · 30 fps</option>
+        <option value="720p60">720p · 60 fps</option>
+        <option value="1080p30">1080p · 30 fps</option>
+        <option value="1080p60">1080p · 60 fps</option>
+      </select>
+    </div>
+    <div id="somApps" class="som-apps" hidden>
+      <p class="dica">Desmarque quem deve ficar de fora da transmissão. Você continua ouvindo tudo. Um app que abrir depois também entra, e as vozes do Resenha nunca vão.</p>
+      <div id="somAppsLista"></div>
+    </div>
+    <div class="modal-acoes">
+      <button class="btn secundario" id="fontesCancelar">Cancelar</button>
+      <button class="btn" id="fontesOk" disabled>Ao vivo</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: configurações -->
+<div class="modal" id="modalConfig" hidden>
+  <div class="modal-caixa">
+    <h2>Configurações</h2>
+    <label for="cfgMic">Microfone</label>
+    <select id="cfgMic"></select>
+
+    <label for="cfgRuido">Supressão de ruído</label>
+    <select id="cfgRuido">
+      <option value="rnnoise">Forte — IA (recomendado)</option>
+      <option value="gtcrn">Máxima — IA mais pesada (experimental)</option>
+      <option value="navegador">Leve — filtro básico</option>
+      <option value="desligada">Desligada</option>
+    </select>
+
+    <label class="check"><input type="checkbox" id="cfgGate" checked> Cortar o som quando eu não estiver falando</label>
+    <div class="medidor" title="O que passa da linha amarela é transmitido">
+      <div class="medidor-barra" id="medidorBarra"></div>
+      <div class="medidor-limiar" id="medidorLimiar"></div>
+    </div>
+    <input type="range" id="cfgSensibilidade" class="sensibilidade" min="-60" max="0" step="1" value="-50"
+      title="Sensibilidade: arraste para a direita para cortar mais barulho de fundo">
+    <p class="dica" id="medidorDica">Fale algo para testar. A barra mostra o que os outros vão ouvir.</p>
+    <div class="linha">
+      <button class="btn small secundario" id="cfgOuvir">🎧 Ouvir meu microfone</button>
+      <span class="dica" style="align-self:center">Use fone para não dar microfonia.</span>
+    </div>
+
+    <label for="cfgSaida">Saída de áudio</label>
+    <select id="cfgSaida"></select>
+    <label for="cfgViolao">Volume do violão dos outros: <span id="cfgViolaoTxt"></span></label>
+    <input type="range" id="cfgViolao" class="sensibilidade" min="0" max="100" step="5">
+    <button class="btn secundario cfg-celular" id="cfgCelular">Conectar meu celular</button>
+    <div id="cfgAvancado">
+    <label for="cfgServidor">Servidor</label>
+    <input id="cfgServidor" class="mono">
+    <p class="dica">Só mude se souber o que está fazendo. Vazio = padrão.</p>
+    </div>
+    <div class="modal-acoes">
+      <button class="btn perigo" id="cfgSairGrupo">Mudar de vez desta casa</button>
+      <span class="espaco"></span>
+      <button class="btn" id="cfgFechar">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal: conectar o celular (no PC) -->
+<div class="modal" id="modalCelular" hidden>
+  <div class="modal-caixa cl-caixa">
+    <h2>Conectar meu celular</h2>
+    <p id="clPasso" hidden>Aponte a câmera do celular para o quadrado. Se preferir digitar, abra <b id="clEndereco"></b> e use o código <b class="mono" id="clCodigo"></b>.</p>
+    <canvas id="clQr" hidden></canvas>
+    <p class="dica" id="clEstado"></p>
+    <div class="modal-acoes"><button class="btn secundario" id="clSair" hidden>Desconectar</button><span class="espaco"></span><button class="btn secundario" id="clNovo" hidden>Gerar outro código</button><button class="btn" id="clFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: configurações do grupo -->
+<div class="modal" id="modalGrupoCfg" hidden>
+  <div class="modal-caixa larga grupo-cfg">
+    <h2>Configurações da casa</h2>
+    <div class="abas">
+      <button class="aba ativa" data-gaba="geral">Geral</button>
+      <button class="aba" data-gaba="cargos">Cargos</button>
+      <button class="aba" data-gaba="membros">Moradores</button>
+    </div>
+
+    <div data-gpainel="geral">
+      <label for="gcNome">Nome da casa</label>
+      <div class="linha"><input id="gcNome" maxlength="40"><button class="btn" id="gcNomeSalvar">Salvar</button></div>
+      <label>Código de convite</label>
+      <div class="linha"><input id="gcConvite" class="mono" readonly><button class="btn secundario" id="gcConviteCopiar">Copiar</button></div>
+      <p class="dica" id="gcConviteEstado"></p>
+      <div class="linha" style="margin-top:8px">
+        <button class="btn small secundario" id="gcConviteTrocar">Trocar código</button>
+        <button class="btn small secundario" id="gcConvitePausar">Pausar convites</button>
+      </div>
+    </div>
+
+    <div data-gpainel="cargos" hidden>
+      <div class="cargos-layout">
+        <div class="cargos-lista">
+          <div id="gcCargos"></div>
+          <button class="btn secundario small" id="gcNovoCargo">+ Novo cargo</button>
+          <p class="dica">Cargos no topo têm mais autoridade. Você só mexe nos que estão abaixo do seu.</p>
+        </div>
+        <div class="cargo-editor" id="gcEditor"></div>
+      </div>
+    </div>
+
+    <div data-gpainel="membros" hidden>
+      <div class="membros-cfg" id="gcMembros"></div>
+    </div>
+
+    <div class="modal-acoes"><button class="btn" id="gcFechar">Fechar</button></div>
+  </div>
+</div>
+
+<!-- Modal: editar canal -->
+<div class="modal" id="modalCanal" hidden>
+  <div class="modal-caixa">
+    <h2>Editar canal</h2>
+    <label for="ecNome">Nome</label>
+    <input id="ecNome" maxlength="30">
+    <label class="check"><input type="checkbox" id="ecPrivado"> Canal privado</label>
+    <p class="dica">Só os cargos marcados (e administradores) veem e entram.</p>
+    <div class="cargos-check" id="ecCargos"></div>
+    <div class="modal-acoes">
+      <button class="btn perigo" id="ecApagar">Apagar canal</button>
+      <span class="espaco"></span>
+      <button class="btn secundario" id="ecCancelar">Cancelar</button>
+      <button class="btn" id="ecSalvar">Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Menu de contexto (clique direito) -->
+<div class="menu" id="menu" hidden></div>
+
+<div class="toast" id="toast" hidden></div>
+<div class="toast atualizacao" id="avisoAtualizacao" hidden>
+  <span id="avisoAtualizacaoTexto"></span>
+  <button class="btn small" id="btnAtualizar">Reiniciar agora</button>
+  <button class="btn small secundario" id="btnAtualizarDepois">Depois</button>
+</div>
+
+<script src="web.js?v=2.7.0"></script>
+<script src="permissoes.js?v=2.7.0"></script>
+<script src="casa.js?v=2.7.0"></script>
+<script src="sinuca.js?v=2.7.0"></script>
+<script src="sprites.js?v=2.7.0"></script>
+<script src="mundo.js?v=2.7.0"></script>
+<script src="rtc.js?v=2.7.0"></script>
+<script src="app.js?v=2.7.0"></script>
+<script src="casa-ui.js?v=2.7.0"></script>
+<script src="jogos.js?v=2.7.0"></script>
+<script src="cinema.js?v=2.7.0"></script>
+<script src="qr.js?v=2.7.0"></script>
+<script src="celular.js?v=2.7.0"></script>
+</body>
+</html>
