@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy"
   content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://i.ytimg.com https://image.tmdb.org; frame-src http: https:; media-src 'self' blob: mediastream:; connect-src http: https: ws: wss:">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Resenha</title>
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -102,9 +103,19 @@
       <div class="painel-jogo portaria-caixa">
         <h1>Bem-vindo ao Resenha</h1>
         <p>Uma república para você e seus amigos: cada um com o seu quarto, e a sala, o cinema e o quintal para todo mundo.</p>
-        <button class="btn grande" id="btnComecar">Começar</button>
+        <div id="sgPc"><button class="btn grande" id="btnComecar">Começar</button></div>
+        <form id="sgWeb" hidden>
+          <p>Já mora na casa? No Resenha do PC, abra Ajustes, depois Conectar meu celular, e leia o QR code ou digite o código aqui.</p>
+          <input id="ccCodigo" class="mono" placeholder="Código do PC" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="Código do PC">
+          <div class="erro" id="ccErro"></div>
+          <button class="btn grande" id="ccOk">Conectar</button>
+          <button class="btn secundario" type="button" id="ccConvite">Sou novo e tenho um convite</button>
+        </form>
       </div>
     </section>
+
+    <!-- No celular: o que as teclas E e Q fazem -->
+    <div class="acoes-toque so-cel" id="acoes"><button class="btn secundario" id="btnGole" hidden></button><button class="btn" id="btnUsar" hidden></button></div>
 
     <!-- Barra de baixo -->
     <nav class="dock" id="dock" hidden>
@@ -127,6 +138,10 @@
         <svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" /><circle cx="12" cy="12" r="3" /></svg><span>Ajustes</span></button>
       <button class="dk perigo" id="btnSairVoz" title="Sair de casa">
         <svg viewBox="0 0 24 24"><path d="M14 4h5v16h-5 M3 12h11 M10 8l4 4-4 4" /></svg><span>Sair</span></button>
+      <button class="dk so-cel" id="btnChat">
+        <svg viewBox="0 0 24 24"><path d="M4 5h16v11H11l-5 4v-4H4z" /></svg><span id="btnChatTxt">Chat</span></button>
+      <button class="dk so-cel" id="btnMais">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16 M4 12h16 M4 17h16" /></svg><span>Mais</span></button>
     </nav>
     <div class="emotes painel-jogo" id="emotes" hidden></div>
     <button class="abrir-lateral placa" id="btnLateral" title="Mostrar ou esconder o painel (Tab)"></button>
@@ -137,6 +152,7 @@
     <div class="abas" id="abasLateral">
       <button class="aba ativa" data-lado="moradores">Moradores</button>
       <button class="aba" data-lado="chat">Chat</button>
+      <button class="x so-cel" id="latFechar" aria-label="Fechar">×</button>
     </div>
     <div class="moradores" id="membros" data-ladopainel="moradores"></div>
     <section class="chat" id="chat" data-ladopainel="chat" hidden>
@@ -144,6 +160,7 @@
       <div class="mensagens" id="mensagens"></div>
       <form class="composer" id="composer">
         <textarea id="entrada" rows="1" maxlength="2000" placeholder="Mensagem"></textarea>
+        <button class="btn so-cel" id="btnEnviar" type="button">Enviar</button>
       </form>
     </section>
   </aside>
@@ -226,7 +243,7 @@
     <canvas id="snMesa" width="432" height="232"></canvas>
     <div class="sn-forca"><div id="snForca"></div></div>
     <p class="sn-aviso" id="snAviso"></p>
-    <div class="modal-acoes"><span class="dica" id="snPlateia">Você está assistindo</span><span class="espaco"></span><button class="btn" id="snSentar">Entrar na partida</button><button class="btn secundario" id="snNova">Nova partida</button><button class="btn secundario" id="snFechar">Sair da mesa</button></div>
+    <div class="modal-acoes"><span class="dica" id="snPlateia">Você está assistindo</span><span class="espaco"></span><button class="btn so-cel" id="snTacar" hidden>Segure para tacar</button><button class="btn" id="snSentar">Entrar na partida</button><button class="btn secundario" id="snNova">Nova partida</button><button class="btn secundario" id="snFechar">Sair da mesa</button></div>
   </div>
 </div>
 
@@ -335,14 +352,28 @@
     <select id="cfgSaida"></select>
     <label for="cfgViolao">Volume do violão dos outros: <span id="cfgViolaoTxt"></span></label>
     <input type="range" id="cfgViolao" class="sensibilidade" min="0" max="100" step="5">
+    <button class="btn secundario cfg-celular" id="cfgCelular">Conectar meu celular</button>
+    <div id="cfgAvancado">
     <label for="cfgServidor">Servidor</label>
     <input id="cfgServidor" class="mono">
     <p class="dica">Só mude se souber o que está fazendo. Vazio = padrão.</p>
+    </div>
     <div class="modal-acoes">
       <button class="btn perigo" id="cfgSairGrupo">Mudar de vez desta casa</button>
       <span class="espaco"></span>
       <button class="btn" id="cfgFechar">Fechar</button>
     </div>
+  </div>
+</div>
+
+<!-- Modal: conectar o celular (no PC) -->
+<div class="modal" id="modalCelular" hidden>
+  <div class="modal-caixa cl-caixa">
+    <h2>Conectar meu celular</h2>
+    <p id="clPasso" hidden>Aponte a câmera do celular para o quadrado. Se preferir digitar, abra <b id="clEndereco"></b> e use o código <b class="mono" id="clCodigo"></b>.</p>
+    <canvas id="clQr" hidden></canvas>
+    <p class="dica" id="clEstado"></p>
+    <div class="modal-acoes"><button class="btn secundario" id="clSair" hidden>Desconectar</button><span class="espaco"></span><button class="btn secundario" id="clNovo" hidden>Gerar outro código</button><button class="btn" id="clFechar">Fechar</button></div>
   </div>
 </div>
 
@@ -415,6 +446,7 @@
   <button class="btn small secundario" id="btnAtualizarDepois">Depois</button>
 </div>
 
+<script src="web.js"></script>
 <script src="permissoes.js"></script>
 <script src="casa.js"></script>
 <script src="sinuca.js"></script>
@@ -425,5 +457,7 @@
 <script src="casa-ui.js"></script>
 <script src="jogos.js"></script>
 <script src="cinema.js"></script>
+<script src="qr.js"></script>
+<script src="celular.js"></script>
 </body>
 </html>

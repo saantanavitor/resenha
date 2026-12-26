@@ -456,6 +456,8 @@ class Mundo {
       if (dist <= 1.5 && (!melhor || dist < melhor.dist)) melhor = { uso: m.uso, item: i, dist, x: i.x + b.w / 2, y: i.y - 1.2 };
       if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.costas ? 2.75 : 8.95, minha: i.dono === this.eu }); // sem cobrir o rosto de quem joga
     }
+    // No navegador não dá para transmitir: a mesa gamer só abre a personalização, para o dono.
+    if (NO_NAVEGADOR && melhor?.uso === 'tela') return melhor.minha ? { ...melhor, uso: 'mesa', minha: false } : null;
     return melhor;
   }
 
@@ -499,11 +501,75 @@ class Mundo {
       e.preventDefault();
       this.zoom = Math.max(1, Math.min(6, this.escala() + (e.deltaY < 0 ? 1 : -1)));
     }, { passive: false });
+    this.ouvirToque();
+  }
+
+  // Com o dedo: tocar anda até lá (ou abre a pessoa), segurar anda atrás do dedo e dois
+  // dedos dão zoom. Decorando, um dedo arrasta o móvel.
+  ouvirToque() {
+    const dedos = new Map();
+    let toque = null; // { x, y, em, andou } dedo que pode virar um toque ou uma caminhada
+    let pinca = null;
+    let seguindo = null;
+    const parar = () => { clearInterval(seguindo); seguindo = null; toque = null; };
+    const distancia = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); };
+    this.cv.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // sem o clique de mouse de mentira
+    this.cv.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') return;
+      document.activeElement?.blur?.();
+      this.cbs.aoTocar?.();
+      dedos.set(e.pointerId, e);
+      if (dedos.size === 2) { parar(); this.rota = []; pinca = { d: distancia(), z: this.escala() }; return; }
+      const t = this.ladrilho(e);
+      if (dedos.size > 2 || !t) return;
+      if (this.edicao) { this.mouse = t; this.cbs.aoDecorar?.(t, e); return; }
+      toque = { x: e.clientX, y: e.clientY, andou: false };
+      seguindo = setInterval(() => {
+        const d = dedos.get(e.pointerId);
+        const l = d && this.ladrilho(d);
+        if (!l || !toque) return parar();
+        toque.andou = true;
+        this.irAte(l.x, l.y);
+      }, 280);
+    });
+    this.cv.addEventListener('pointermove', (e) => {
+      if (!dedos.has(e.pointerId)) return;
+      dedos.set(e.pointerId, e);
+      if (pinca && dedos.size === 2) this.zoom = Math.max(1, Math.min(6, Math.round(pinca.z * distancia() / pinca.d)));
+      else if (this.edicao) { this.mouse = this.ladrilho(e); this.cbs.aoArrastar?.(); }
+    });
+    const soltar = (e) => {
+      if (!dedos.delete(e.pointerId)) return;
+      if (pinca) { if (!dedos.size) pinca = null; return; }
+      if (this.edicao) { this.cbs.aoSoltar?.(); this.mouse = null; return parar(); }
+      const era = toque;
+      parar();
+      if (!era) return;
+      if (era.andou) { this.rota = []; return; }
+      const t = this.ladrilho(e);
+      if (e.type === 'pointercancel' || !t) return;
+      const pessoa = this.pessoaEm(t);
+      if (pessoa) this.cbs.aoPessoa?.(pessoa.id, e);
+      else this.irAte(t.x, t.y);
+    };
+    this.cv.addEventListener('pointerup', soltar);
+    this.cv.addEventListener('pointercancel', soltar);
+  }
+
+  // No celular em pé, o painel de decoração fica embaixo (46% da tela, igual ao styles.css).
+  painelEmbaixo() {
+    return noCelular() && this.cv.clientHeight > this.cv.clientWidth;
   }
 
   escala() {
-    const z = this.zoom || Math.max(1, Math.min(6, Math.round(Math.min(this.cv.height / 420, this.cv.width / 560))));
+    const larguraBoa = noCelular() ? 400 : 560;
+    const z = this.zoom || Math.max(1, Math.min(6, Math.round(Math.min(this.cv.height / 420, this.cv.width / larguraBoa))));
     if (!this.edicao) return z;
+    if (this.painelEmbaixo()) {
+      const k = this.planta.porId.get(this.edicao.z);
+      const livre = this.cv.height * 0.54 - 64 * (window.devicePixelRatio || 1);
+      return Math.max(0.5, Math.min(z, Math.floor(Math.min(this.cv.width / (k.w * 32 + 16), livre / 300) * 2) / 2));
+    }
     // Decorando: o quarto inteiro cabe no espaço que sobra ao lado do painel.
     const dpr = window.devicePixelRatio || 1;
     const cabe = Math.min((this.cv.width - 330 * dpr) / (this.planta.porId.get(this.edicao.z).w * 32 + 24), (this.cv.height - 150 * dpr) / 300);
@@ -745,8 +811,9 @@ class Mundo {
     const alvo = eu ? { x: eu.px * 32 + 16, y: eu.py * 32 + 8 } : this.foco || { x: 22 * 32, y: 6 * 32 };
     if (this.edicao) {
       const k = this.planta.porId.get(this.edicao.z);
-      alvo.x = (k.x + k.w / 2) * 32 + (165 * dpr) / z;
-      alvo.y = (k.y + k.h / 2 - 1) * 32 + (25 * dpr) / z;
+      const embaixo = this.painelEmbaixo();
+      alvo.x = (k.x + k.w / 2) * 32 + (embaixo ? 0 : (165 * dpr) / z);
+      alvo.y = (k.y + k.h / 2 - 1) * 32 + (embaixo ? h * 0.23 - 28 * dpr : 25 * dpr) / z;
     }
     if (!this.cam || Math.hypot(alvo.x - this.cam.x, alvo.y - this.cam.y) > 600) this.cam = { ...alvo };
     this.cam.x += (alvo.x - this.cam.x) * 0.18;
@@ -1095,7 +1162,9 @@ class Mundo {
     const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão', filme: 'Escolher o filme' }[uso.uso];
+      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', mesa: 'Personalizar minha mesa', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão', filme: 'Escolher o filme' }[uso.uso];
+      uso.rotulo = rotulo;
+      if (noCelular()) return; // vira botão na tela
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
       if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });

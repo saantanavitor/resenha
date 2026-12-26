@@ -15,6 +15,8 @@ const MAX_CARGOS = 25;
 const MAX_TEXTO = 2000;
 const MENSAGENS_POR_CANAL = 5000;
 const HORA = 60 * 60 * 1000;
+const CODIGO_VALE = 5 * 60 * 1000; // código para conectar o celular
+const MAX_APARELHOS = 5; // celulares por pessoa
 const ENTRADAS_POR_IP_HORA = 3; // novos membros vindos do mesmo endereço
 const ENTRADAS_POR_GRUPO_HORA = 15; // novos membros no grupo todo
 const MAX_FILA_TV = 50;
@@ -125,6 +127,16 @@ export default {
       return json(r, r.erro ? (r.status || 404) : 200);
     }
 
+    // Celular lendo o QR code do PC: "<grupo>-<código de uso único>" vira um acesso só dele.
+    if (url.pathname === '/api/conectar' && request.method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const [convite, codigo = ''] = limpar(body.codigo, 32).toLowerCase().split('-');
+      if (!convite || !codigo) return json({ erro: 'Código incompleto. Ele tem duas partes, separadas por um traço.' }, 400);
+      const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
+      const r = await env.GRUPO.get(env.GRUPO.idFromName(convite)).conectar(codigo, ip);
+      return json(r, r.erro ? (r.status || 404) : 200);
+    }
+
     if (url.pathname === '/api/ws') {
       if (request.headers.get('Upgrade') !== 'websocket') return json({ erro: 'Esperado WebSocket' }, 426);
       const convite = (url.searchParams.get('convite') || '').toLowerCase();
@@ -151,6 +163,9 @@ export class Grupo extends DurableObject {
       CREATE TABLE IF NOT EXISTS membro_cargos (membro TEXT, cargo TEXT, PRIMARY KEY (membro, cargo));
       CREATE TABLE IF NOT EXISTS entradas (ip TEXT, ts INTEGER);
       CREATE TABLE IF NOT EXISTS tvs (zona TEXT PRIMARY KEY, dados TEXT);
+      CREATE TABLE IF NOT EXISTS aparelhos (token_hash TEXT PRIMARY KEY, membro TEXT, criado INTEGER);
+      CREATE TABLE IF NOT EXISTS codigos (hash TEXT PRIMARY KEY, membro TEXT, ate INTEGER);
+      CREATE TABLE IF NOT EXISTS tentativas (ip TEXT, ts INTEGER);
     `);
     // Grupos criados antes dos cargos: adiciona as colunas de canal privado.
     for (const col of ['privado INTEGER DEFAULT 0', "cargos TEXT DEFAULT '[]'"]) {
@@ -210,6 +225,55 @@ export class Grupo extends DurableObject {
     this.broadcast({ type: 'membro', membro: this.membroPublico(r.membro.id) });
     this.enviarQuartos();
     return { convite: this.meta('convite'), nomeGrupo, ...r };
+  }
+
+  // ── Celulares da mesma conta ───────────────────────────────────────────────
+  // O PC mostra um código que vale 5 minutos e uma vez só; quem lê ganha um token próprio.
+
+  async novoCodigo(membro) {
+    const codigo = aleatorio(8);
+    const ate = Date.now() + CODIGO_VALE;
+    this.sql.exec('DELETE FROM codigos WHERE membro = ? OR ate < ?', membro, Date.now());
+    this.sql.exec('INSERT INTO codigos VALUES (?, ?, ?)', await sha256(codigo), membro, ate);
+    return { codigo: `${this.meta('convite')}-${codigo}`, vale: CODIGO_VALE, aparelhos: this.quantosAparelhos(membro) };
+  }
+
+  quantosAparelhos(membro) {
+    return this.sql.exec('SELECT COUNT(*) AS n FROM aparelhos WHERE membro = ?', membro).one().n;
+  }
+
+  async conectar(codigo, ip) {
+    const nomeGrupo = this.meta('nome');
+    const invalido = { erro: 'Código inválido ou vencido. Gere outro no PC.' };
+    if (!nomeGrupo) return invalido;
+    const hash = await sha256(codigo);
+    const agora = Date.now();
+    this.sql.exec('DELETE FROM tentativas WHERE ts < ?', agora - HORA);
+    const doIp = this.sql.exec('SELECT COUNT(*) AS n FROM tentativas WHERE ip = ?', ip).one().n;
+    const total = this.sql.exec('SELECT COUNT(*) AS n FROM tentativas').one().n;
+    if (doIp >= 10 || total >= 100) return { erro: 'Muitas tentativas seguidas. Tente de novo mais tarde.', status: 429 };
+    const achado = this.sql.exec('SELECT membro FROM codigos WHERE hash = ? AND ate >= ?', hash, agora).toArray()[0];
+    if (!achado) {
+      this.sql.exec('INSERT INTO tentativas VALUES (?, ?)', ip, agora);
+      return invalido;
+    }
+    this.sql.exec('DELETE FROM codigos WHERE membro = ?', achado.membro);
+    const token = aleatorio(32);
+    const tokenHash = await sha256(token);
+    this.sql.exec('INSERT INTO aparelhos VALUES (?, ?, ?)', tokenHash, achado.membro, agora);
+    this.sql.exec('DELETE FROM aparelhos WHERE membro = ? AND rowid NOT IN (SELECT rowid FROM aparelhos WHERE membro = ? ORDER BY rowid DESC LIMIT ?)', achado.membro, achado.membro, MAX_APARELHOS);
+    for (const ws of this.ctx.getWebSockets(achado.membro)) {
+      try { ws.send(JSON.stringify({ type: 'aparelho-conectado', aparelhos: this.quantosAparelhos(achado.membro) })); } catch {}
+    }
+    return { convite: this.meta('convite'), nomeGrupo, membro: { id: achado.membro }, token };
+  }
+
+  // Aceita a conexão só para dizer por que ela não vale (uma recusa comum não chega ao navegador).
+  recusar(codigo, motivo) {
+    const [cliente, servidor] = Object.values(new WebSocketPair());
+    servidor.accept();
+    servidor.close(codigo, motivo);
+    return new Response(null, { status: 101, webSocket: cliente });
   }
 
   async novoMembro(nome) {
@@ -562,18 +626,27 @@ export class Grupo extends DurableObject {
     const membroId = url.searchParams.get('membro') || '';
     const token = url.searchParams.get('token') || '';
     const row = this.sql.exec('SELECT token_hash FROM membros WHERE id = ?', membroId).toArray()[0];
-    if (!row || row.token_hash !== (await sha256(token))) {
+    const hash = await sha256(token);
+    const aparelho = row && row.token_hash !== hash
+      ? this.sql.exec('SELECT token_hash FROM aparelhos WHERE token_hash = ? AND membro = ?', hash, membroId).toArray()[0]?.token_hash : null;
+    if (!row || (row.token_hash !== hash && !aparelho)) {
+      if (url.searchParams.get('web')) return this.recusar(4003, 'Aparelho desconectado');
       return new Response('Não autorizado', { status: 401 });
     }
 
-    // Um login por pessoa: a conexão antiga é derrubada.
-    for (const antigo of this.ctx.getWebSockets(membroId)) {
+    // Um login por pessoa: a conexão antiga é derrubada. Mas quem só está voltando sozinho
+    // (rede caiu, celular desbloqueado) não toma o lugar do outro aparelho da pessoa.
+    const antigos = this.ctx.getWebSockets(membroId).filter((s) => s.readyState === WebSocket.OPEN);
+    if (url.searchParams.get('volta') && antigos.some((s) => (s.deserializeAttachment().aparelho || null) !== (aparelho || null))) {
+      return this.recusar(4001, 'Conectado em outro lugar');
+    }
+    for (const antigo of antigos) {
       try { antigo.close(4001, 'Conectado em outro lugar'); } catch {}
     }
 
     const [cliente, servidor] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(servidor, [membroId]);
-    servidor.serializeAttachment({ membro: membroId, voz: null, mudo: false, surdo: false, stream: false, casa: null });
+    servidor.serializeAttachment({ membro: membroId, voz: null, mudo: false, surdo: false, stream: false, casa: null, aparelho: aparelho || null });
 
     const estado = this.estado();
     servidor.send(JSON.stringify({
@@ -962,11 +1035,30 @@ export class Grupo extends DurableObject {
         this.plantaAntes = this.planta();
         this.sql.exec('DELETE FROM membros WHERE id = ?', alvo);
         this.sql.exec('DELETE FROM membro_cargos WHERE membro = ?', alvo);
+        this.sql.exec('DELETE FROM aparelhos WHERE membro = ?', alvo);
+        this.sql.exec('DELETE FROM codigos WHERE membro = ?', alvo);
         for (const s of this.ctx.getWebSockets(alvo)) {
           try { s.close(4002, 'Expulso do grupo'); } catch {}
         }
         this.broadcast({ type: 'membro-saiu', id: alvo });
         this.enviarQuartos();
+        return;
+      }
+
+      // Só o aparelho principal liga ou desliga celulares.
+      case 'aparelho-codigo': {
+        if (att.aparelho) return negar('Conecte outros aparelhos pelo PC.');
+        const r = await this.novoCodigo(eu);
+        return ws.send(JSON.stringify({ type: 'aparelho-codigo', ...r }));
+      }
+
+      case 'aparelhos-sair': {
+        if (att.aparelho) return negar('Desconecte os celulares pelo PC.');
+        this.sql.exec('DELETE FROM aparelhos WHERE membro = ?', eu);
+        this.sql.exec('DELETE FROM codigos WHERE membro = ?', eu);
+        for (const s of this.ctx.getWebSockets(eu)) {
+          if (s.deserializeAttachment().aparelho) try { s.close(4003, 'Aparelho desconectado'); } catch {}
+        }
         return;
       }
 

@@ -498,3 +498,152 @@ input[type=color] { width: 44px; height: 34px; border: 0; padding: 0; background
 .cn-caixa header b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cn-caixa .dica { margin: 0; }
 .cn-site { flex: 1; min-height: 0; background: var(--bg-2); display: flex; align-items: center; justify-content: center; color: var(--texto-2); }
+
+/* ── No navegador ─────────────────────────────────────────────────────────── */
+.so-cel { display: none !important; }
+.cl-caixa { text-align: center; }
+#clQr { width: 270px; height: 270px; margin: 10px auto 6px; image-rendering: pixelated; }
+#clCodigo { white-space: nowrap; user-select: text; }
+.cfg-celular { margin-top: 16px; }
+#sgPc, #sgWeb { width: 100%; }
+#sgWeb { display: flex; flex-direction: column; gap: 8px; }
+#sgWeb .erro { margin: 0; }
+#sgWeb input { text-align: center; }
+.tv-painel.falsa-cheia { position: fixed; inset: 0; width: 100vw; height: var(--alt); max-height: none; z-index: 20; }
+
+html.web { --titlebar: 0px; --alt: 100vh; touch-action: manipulation; }
+.web body { -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+.web .titlebar { display: none; }
+.web .app { height: var(--alt); }
+.web .modal { bottom: auto; height: var(--alt); }
+.web .modal-caixa { max-height: calc(var(--alt) - 32px); }
+
+/* ── Celular: dedo no lugar do mouse ──────────────────────────────────────── */
+.cel {
+  --baixo: env(safe-area-inset-bottom, 0px);
+  --cima: env(safe-area-inset-top, 0px);
+  --lado: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px));
+}
+.cel .so-cel:not([hidden]) { display: inline-flex !important; }
+.cel input:not([type=range]):not([type=checkbox]):not([type=color]), .cel select, .cel textarea { font-size: 16px; } /* menor que isso, o iPhone dá zoom sozinho */
+.cel #mundo { touch-action: none; }
+.cel .x { min-width: 40px; min-height: 40px; font-size: 24px; }
+.cel .btn { min-height: 44px; }
+.cel .btn.small { min-height: 38px; padding: 6px 12px; font-size: 13px; }
+.cel .aba { min-height: 40px; }
+.cel input[type=range] { height: 32px; }
+.cel label.check { min-height: 36px; }
+.cel label.check input { width: 20px; height: 20px; flex: none; }
+
+.cel .topo { left: calc(12px + var(--lado)); right: calc(12px + var(--lado)); top: calc(12px + var(--cima)); gap: 10px; }
+.cel .topo .placa { min-height: 38px; padding: 4px 10px; }
+.cel #btnLateral { display: none; }
+.cel #grupoNome { max-width: 32vw; }
+.cel .comodo { max-width: calc(100vw - 24px); }
+.cel .comodo b { white-space: nowrap; }
+.cel .comodo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cel .dock { left: 0; right: 0; bottom: 0; transform: none; max-width: none; justify-content: center; gap: 0; padding: 4px calc(4px + var(--lado)) calc(4px + var(--baixo)); box-shadow: 0 -3px 0 var(--linha); }
+.cel .dock .dk { flex: 1 1 0; min-width: 0; max-width: 96px; min-height: 52px; padding: 6px 2px 4px; }
+.cel .dock:not(.fora) :is(#btnEu, #btnTransmitir, #btnQuarto, #btnMapa, #btnConfig, #btnSairVoz) { display: none; }
+.cel .dock.fora { justify-content: space-between; }
+.cel .dock.fora .dk:not(#btnConfig) { display: none !important; }
+.cel .dk svg { width: 24px; height: 24px; }
+.cel .app.decorando .dock, .cel .app.decorando #acoes { display: none !important; }
+.cel .emotes { bottom: calc(76px + var(--baixo)); width: max-content; max-width: calc(100vw - 20px); display: grid; grid-template-columns: repeat(4, 1fr); }
+.cel .emotes button { font-size: 28px; min-width: 60px; min-height: 52px; }
+
+.acoes-toque { position: absolute; right: calc(14px + var(--lado)); bottom: calc(82px + var(--baixo)); z-index: 3; flex-direction: column; align-items: flex-end; gap: 12px; }
+.acoes-toque .btn { min-height: 50px; padding: 0 18px; font-size: 15px; box-shadow: 0 5px 0 rgba(31, 20, 34, .45); }
+
+.cel .portaria { padding-bottom: 72px; }
+.cel .portaria-caixa { width: min(360px, calc(100vw - 32px)); padding: 20px; max-height: calc(var(--alt) - 100px); overflow-y: auto; }
+
+/* Moradores e chat cobrem a tela */
+.cel .app.com-lateral { grid-template-columns: 1fr; }
+.cel .lateral { position: fixed; left: 0; right: 0; top: 0; height: var(--alt); z-index: 8; padding: calc(6px + var(--cima)) var(--lado) var(--baixo); }
+.cel .lateral > .abas { align-items: center; }
+.cel .membro { min-height: 54px; }
+.cel .canal { min-height: 36px; padding: 4px 14px; font-size: 14px; }
+.cel .msg { font-size: 15px; }
+.cel .composer { display: flex; gap: 8px; align-items: flex-end; padding: 0 10px 10px; }
+.cel .composer textarea { flex: 1; min-width: 0; max-height: 30vh; }
+
+.cel .menu { width: min(290px, calc(100vw - 16px)); max-height: calc(var(--alt) - 16px); overflow-y: auto; }
+.cel .menu-item { min-height: 44px; padding: 10px 12px; font-size: 15px; }
+
+.cel .palco-foco, .cel .palco-foco.grande { left: 0; right: 0; width: auto; top: calc(64px + var(--cima)); bottom: auto; aspect-ratio: auto; height: min(calc(56.25vw + 50px), calc(var(--alt) - 150px)); }
+.cel .palco-foco.grande { height: calc(var(--alt) - 150px - var(--cima) - var(--baixo)); }
+.cel .palco-foco.varias { height: min(100vw, calc(var(--alt) - 150px)); }
+.cel .palco-foco:not(.varias) > .foco-barra { position: absolute; top: 0; right: 0; background: none; } /* com uma tela só, o botão fica sobre o vídeo */
+.cel .tela .stats { display: none; }
+.cel .tela .foco-barra .btn span { display: none; }
+.cel .tela .foco-barra .btn { min-width: 42px; justify-content: center; }
+
+.cel .tv-painel { left: 10px; right: 10px; width: auto; bottom: calc(80px + var(--baixo)); max-height: calc(var(--alt) - 150px); }
+.cel .tv-painel.mini { right: auto; width: min(360px, calc(100vw - 20px)); }
+.cel .tv-painel.mini :is(#tvDesligar, .volume) { display: none; }
+.cel .tv-botoes { flex-wrap: wrap; }
+.cel .tv-painel.mini .tv-botoes { flex-wrap: nowrap; }
+.cel .tv-painel.cheia { left: 0; right: 0; bottom: 0; width: 100vw; max-height: none; }
+/* Com a TV aberta, os botões sobem (barrinha) ou esperam (painel inteiro) */
+.cel .casa:has(#tvPainel.mini:not([hidden])) .acoes-toque { bottom: calc(190px + var(--baixo)); }
+.cel .casa:has(#tvPainel:not([hidden]):not(.mini)) .acoes-toque { display: none !important; }
+.cel .mapa { right: calc(12px + var(--lado)); bottom: calc(150px + var(--baixo)); }
+
+.cel .modal-caixa, .cel .modal-caixa.larga { width: min(620px, calc(100vw - 16px)); padding: 16px; max-height: calc(var(--alt) - 16px); }
+.cel .modal-acoes { flex-wrap: wrap; }
+.cel .av-caixa { height: calc(var(--alt) - 16px); }
+.cel .toast { bottom: auto; top: calc(112px + var(--cima)); width: max-content; max-width: calc(100vw - 32px); }
+.cel .cargos-layout { grid-template-columns: 1fr; }
+.cel .cargo-editor { max-height: none; }
+.cel .vl-acordes { grid-template-columns: repeat(5, 1fr); }
+.cel :is(.vl-acordes, .corda, .dec-barra) kbd { display: none; }
+#modalViolao .modal-caixa { overflow-x: hidden; }
+.cel .vl-perto { flex: 1 1 100%; white-space: normal; }
+.cel .vl-perto input { flex: 1; min-width: 80px; }
+.cel .corda { height: 42px; grid-template-columns: 24px 1fr; }
+.cel .modal .modal-caixa.sn-caixa { width: min(calc(100vw - 12px), max(330px, calc((var(--alt) - 215px) * 1.86))); padding: 10px; }
+.cel #snTacar { flex: 1 0 100%; min-height: 54px; justify-content: center; align-items: center; touch-action: none; }
+
+.cel .dec-barra button { min-height: 44px; }
+.cel .cor { width: 34px; height: 34px; }
+.cel .decorar .dec-itens { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+
+/* Em pé */
+@media (orientation: portrait) {
+  .cel .av-editor, .cel .av-editor.ms-editor { grid-template-columns: 1fr; grid-template-rows: auto 1fr; gap: 12px; }
+  .cel .av-previa { align-self: stretch; display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; padding: 8px 12px; justify-items: center; }
+  .cel .av-previa canvas { grid-row: 1 / 3; }
+  .cel #avPrevia { width: 96px; height: 120px; }
+  .cel #msPrevia { width: 120px; height: 168px; }
+  .cel .decorar { left: 0; right: 0; top: auto; bottom: 0; width: auto; height: 46%; padding-bottom: calc(12px + var(--baixo)); }
+}
+/* Deitado: a altura é curta */
+@media (orientation: landscape) {
+  .cel .dock .dk { min-height: 44px; }
+  .cel .dock .dk span { display: none; }
+  .cel .dock .dk.so-cel span { display: none; }
+  .cel .acoes-toque { bottom: calc(66px + var(--baixo)); }
+  .cel .casa:has(#tvPainel:not([hidden])) .acoes-toque { display: inline-flex !important; bottom: calc(66px + var(--baixo)); } /* deitado, cabe um ao lado do outro */
+  .cel .tv-painel { right: auto; width: 360px; bottom: calc(66px + var(--baixo)); max-height: calc(var(--alt) - 130px); }
+  .cel .palco-foco { left: auto; width: 46vw; height: calc(46vw * .5625 + 50px); max-height: calc(var(--alt) - 130px); }
+  .cel .palco-foco.grande { left: 0; width: auto; top: 0; height: calc(var(--alt) - 54px); max-height: none; z-index: 5; }
+  .cel .emotes { bottom: calc(60px + var(--baixo)); grid-template-columns: repeat(8, 1fr); }
+  .cel .emotes button { min-width: 48px; }
+  .cel .decorar { right: 0; top: 0; bottom: 0; }
+  .cel .av-caixa h2 { display: none; }
+  .cel .av-caixa > label { margin-top: 0; }
+  .cel .av-previa { max-height: 100%; overflow-y: auto; justify-content: flex-start; gap: 8px; }
+  .cel #avPrevia { width: 80px; height: 100px; flex: none; }
+  .cel .av-editor, .cel .av-editor.ms-editor { grid-template-columns: 180px 1fr; }
+  .cel #msPrevia { width: 120px; height: 168px; }
+  .cel .modal .modal-caixa.sn-caixa { width: max-content; display: grid; grid-template-columns: auto 200px; grid-template-rows: auto auto auto 1fr; gap: 0 12px; }
+  .cel #snMesa { grid-column: 1; grid-row: 1 / 5; width: min(calc((var(--alt) - 40px) * 1.86), calc(100vw - 252px)); align-self: center; }
+  .cel .sn-caixa > :not(#snMesa) { grid-column: 2; margin-top: 0; }
+  .cel .sn-placar { grid-template-columns: 1fr; margin-bottom: 8px; }
+  .cel .sn-caixa .sn-aviso { font-size: 13px; margin: 8px 0; }
+  .cel .sn-caixa .modal-acoes { align-self: end; }
+  .cel .sn-caixa .modal-acoes .btn { flex: 1 0 100%; }
+  .cel .lateral { left: auto; width: min(460px, 70vw); }
+}

@@ -6,3 +6,4 @@ app/build/icon-preview.png
 app/native/bin/
 arte/saida/
 __pycache__/
+dist-web/

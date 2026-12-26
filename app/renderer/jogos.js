@@ -16,7 +16,7 @@ function abrirGeladeira(bar = false) {
     onclick: () => {
       conexaoAtiva().enviar({ type: 'pegar', i });
       $('modalGeladeira').hidden = true;
-      toast(`${bar ? 'Saindo' : 'Você pegou'}: ${k.nome}. Aperte Q para ${k.come ? 'dar uma mordida' : 'dar um gole'}.`, 4000);
+      toast(`${bar ? 'Saindo' : 'Você pegou'}: ${k.nome}. ${noCelular() ? 'Use o botão na tela' : 'Aperte Q'} para ${k.come ? 'dar uma mordida' : 'dar um gole'}.`, 4000);
     },
   }, Pixel.peca('mao_' + k.t, 0), h('span', {}, k.nome))));
   $('glGuardar').hidden = !mao;
@@ -179,7 +179,7 @@ function renderViolao() {
   for (const b of document.querySelectorAll('[data-violao]')) marcar(b, 'ativa', b.dataset.violao === modoViolao);
   const dedilhar = modoViolao === 'dedilhar';
   $('vlPainelDed').hidden = !dedilhar;
-  $('vlDica').textContent = dedilhar
+  $('vlDica').textContent = noCelular() ? (dedilhar ? 'Toque nas cordas uma de cada vez, ou deixe tocar sozinho e troque de acorde enquanto toca.' : 'Escolha o acorde e passe o dedo pelas cordas.') : dedilhar
     ? 'Clique em uma corda ou use as teclas Z a N para tocar uma de cada vez. Espaço liga e desliga o dedilhado sozinho, e você pode trocar de acorde (1 a 0) enquanto ele toca.'
     : 'Escolha o acorde (1 a 0) e passe o mouse pelas cordas. Espaço ou ↓ toca todas, ↑ toca ao contrário.';
   $('vlPadroes').replaceChildren(...DEDILHADOS.map(([nome], i) => h('button', {
@@ -198,7 +198,7 @@ function abrirViolao() {
     $('vlCordas').replaceChildren(...CORDAS.map((_, i) => {
       const el = h('div', { class: 'corda' }, h('span', {}), h('i', {}), h('kbd', {}, TECLAS_CORDA[i].slice(3)));
       el.style.setProperty('--g', `${(5 - i * 0.7).toFixed(1)}px`);
-      el.onpointerdown = () => tocarCordas([i]);
+      el.onpointerdown = (e) => { el.releasePointerCapture?.(e.pointerId); tocarCordas([i]); }; // com o dedo, solta para a próxima corda perceber
       // Só vale passar pela corda, não abrir a janela com o mouse já em cima dela.
       el.onpointerenter = () => { if (modoViolao === 'batida' && performance.now() - abriuViolao > 300) tocarCordas([i]); };
       return el;
@@ -374,7 +374,8 @@ function renderSinuca() {
   const vez = s.jogadores[s.vez];
   $('snAviso').textContent = tacada ? 'Bola rolando…'
     : s.venceu !== null ? `${s.aviso} ${s.jogadores[s.venceu] === c.eu ? 'Você venceu' : nome(s.jogadores[s.venceu]) + ' venceu'}!`
-      : `${s.aviso} ${possoTacar() ? 'Mire com o mouse, segure o botão para dar força e solte.' : vez ? `Vez de ${nome(vez)}.` : ''}`;
+      : `${s.aviso} ${possoTacar() ? noCelular() ? 'Arraste na mesa para mirar. Depois segure o botão e solte na força certa.' : 'Mire com o mouse, segure o botão para dar força e solte.' : vez ? `Vez de ${nome(vez)}.` : ''}`;
+  $('snTacar').hidden = !possoTacar();
   $('snNova').hidden = eu < 0;
   $('snSentar').hidden = eu >= 0 || s.jogadores.every(jogandoMesmo);
   $('snPlateia').hidden = eu >= 0;
@@ -394,12 +395,18 @@ $('snMesa').onpointermove = mirar;
 $('snMesa').onpointerdown = (e) => {
   if (e.button) return;
   mirar(e);
-  if (!mira || !possoTacar()) return;
+  if (!mira || !possoTacar() || e.pointerType === 'touch') return; // com o dedo, a força é no botão
   mira.carga = performance.now();
   $('snMesa').setPointerCapture(e.pointerId);
 };
-$('snMesa').onpointercancel = () => { mira = null; };
-$('snMesa').onpointerup = () => {
+$('snMesa').onpointercancel = $('snTacar').onpointercancel = () => { mira = null; };
+$('snTacar').onpointerdown = (e) => {
+  if (!possoTacar()) return;
+  if (!mira) return toast('Arraste na mesa para mirar primeiro.');
+  mira.carga = performance.now();
+  $('snTacar').setPointerCapture(e.pointerId);
+};
+$('snMesa').onpointerup = $('snTacar').onpointerup = () => {
   if (!mira?.carga) return;
   if (possoTacar()) conexaoAtiva().enviar({ type: 'sinuca', a: 'tacar', ang: mira.ang, f: forca() });
   mira = null;
@@ -472,7 +479,7 @@ function desenharSinuca() {
 
 // ── Mini-mapa ────────────────────────────────────────────────────────────────
 
-let mapaLigado = prefs.get('mapa', true);
+let mapaLigado = prefs.get('mapa', !noCelular());
 let vistaMapa = null; // { e, x0 } escala e começo, para o clique
 
 function alternarMapa() {

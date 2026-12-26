@@ -32,12 +32,16 @@ async function iniciarCasa() {
     aoDireito: () => { if (decoracao) soltarItem(); },
     aoDecorar,
     aoTecla,
-    aoQuadro: posicionarBarra,
+    aoQuadro: () => { posicionarBarra(); atualizarAcoes(); },
+    aoTocar: () => { $('emotes').hidden = true; },
+    aoArrastar: () => { arrastarItem(); moverFantasma(); },
+    aoSoltar: soltarArrasto,
     sinucaOcupada: () => sinucaOcupada(),
     falando: (id) => chamada?.rtc.falando.has(id),
   });
   window.mundo = mundo;
   $('mundo').addEventListener('mousemove', () => { arrastarItem(); moverFantasma(); });
+  if (noCelular()) lateral.aberto = false; // no celular ela cobre o mapa
   aplicarLateral();
   animarPrevias();
 }
@@ -126,16 +130,19 @@ function aoMudarPosicao() {
 
 function irAtePessoa(id) {
   const p = mundo.posicao(id);
+  fecharGaveta();
   if (p) mundo.irAte(p.x, p.y);
 }
 
 function irAteMesa(n) {
   const m = Casa.mesaDoQuarto(n);
+  fecharGaveta();
   mundo.irAte(m.x, m.cadeira);
 }
 
 function irAteQuarto(n) {
   const k = mundo.planta.porId.get('q' + n);
+  fecharGaveta();
   mundo.irAte(k.porta.x, n % 2 ? k.y : k.y + k.h - 1);
 }
 
@@ -166,7 +173,8 @@ function renderTopo() {
   $('lateral').hidden = !c || !aberta;
   $('btnLateral').hidden = !c || !!decoracao?.comum;
   marcar($('app'), 'com-lateral', c && aberta);
-  $('conexao').textContent = c && !c.online ? 'reconectando…' : '';
+  marcar($('app'), 'decorando', !!decoracao);
+  $('conexao').textContent = c && !c.online && !c.deslocado ? 'reconectando…' : '';
   $('portaria').hidden = !c || !!chamada;
   if (!c) { $('comodo').hidden = $('btnArrumar').hidden = true; $('vivos').replaceChildren(); return; }
 
@@ -174,10 +182,12 @@ function renderTopo() {
   const membros = [...c.membros.values()];
   const emCasaAgora = membros.filter((m) => m.casa);
   $('portariaTitulo').textContent = c.grupo.nome;
-  $('portariaInfo').textContent = !c.online ? 'Conectando…'
+  $('btnEntrarCasa').textContent = c.deslocado ? 'Usar aqui' : 'Entrar em casa';
+  $('portariaInfo').textContent = c.deslocado ? 'Sua conta está aberta em outro aparelho.'
+    : !c.online ? 'Conectando…'
     : emCasaAgora.length ? `Em casa agora: ${emCasaAgora.map((m) => m.nome).join(', ')}.`
       : 'Ninguém em casa ainda. Seja o primeiro!';
-  $('btnEntrarCasa').disabled = !c.online;
+  $('btnEntrarCasa').disabled = !c.online && !c.deslocado;
 
   $('comodo').hidden = !dentro;
   $('btnArrumar').hidden = !dentro || !!decoracao || !c.pode(P.GERENCIAR_GRUPO) || !Casa.ARRUMAVEIS.includes(zonaAtual);
@@ -205,7 +215,7 @@ function renderTopo() {
   })));
 }
 
-$('btnEntrarCasa').onclick = () => { const c = conexaoAtiva(); if (c?.online) entrarCasa(c); };
+$('btnEntrarCasa').onclick = () => { const c = conexaoAtiva(); if (c?.deslocado) c.usarAqui(); else if (c?.online) entrarCasa(c); };
 $('btnPortariaAvatar').onclick = () => abrirAvatar();
 $('btnEu').onclick = () => abrirAvatar();
 
@@ -257,18 +267,22 @@ $('btnQuarto').onclick = (e) => {
   const q = meuQuarto(c);
   if (!q || !emCasa()) return;
   const r = $('btnQuarto').getBoundingClientRect();
-  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 196 }, [
+  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 80, clientY: r.top - 196 }, itensDoQuarto(q));
+  e.stopPropagation();
+};
+
+function itensDoQuarto(q) {
+  return [
     itemMenu('Ir para o meu quarto', () => irAteQuarto(q.n)),
     itemMenu('Decorar o quarto', () => abrirDecoracao()),
     itemMenu('Personalizar minha mesa gamer', () => abrirMesa()),
     itemMenu('Trocar de quarto', () => abrirTrocaQuarto()),
     itemMenu(q.trancado ? 'Destrancar a porta' : 'Trancar a porta', () => {
-      c.enviar({ type: 'quarto-trancar', trancado: !q.trancado });
+      conexaoAtiva().enviar({ type: 'quarto-trancar', trancado: !q.trancado });
       toast(q.trancado ? 'Porta destrancada.' : 'Porta trancada. Quem quiser entrar precisa bater.');
     }),
-  ]);
-  e.stopPropagation();
-};
+  ];
+}
 
 // ── Teclas ───────────────────────────────────────────────────────────────────
 
@@ -299,6 +313,7 @@ function usar() {
   if (u.uso === 'jukebox') abrirTv();
   if (u.uso === 'sinuca') abrirSinuca();
   if (u.uso === 'violao') abrirViolao();
+  if (u.uso === 'mesa') abrirMesa();
   if (u.uso === 'tela') $('btnTransmitir').click();
   if (u.uso === 'chat') abrirLateral('chat', true);
   if (u.uso === 'bater') {
@@ -441,6 +456,8 @@ function renderCanais() {
   const total = c?.naoLidos.size || 0;
   const abaChat = document.querySelector('[data-lado=chat]');
   abaChat.textContent = total ? `Chat (${total})` : 'Chat';
+  $('btnChatTxt').textContent = total ? `Chat (${total})` : 'Chat';
+  marcar($('btnChat'), 'ligado', total);
   $('btnLateral').textContent = lateral.aberto ? '»' : total ? `« Chat (${total})` : '«';
   if (!c) return $('canais').replaceChildren();
   if (document.activeElement?.classList.contains('novo-canal')) return;
@@ -492,7 +509,7 @@ function renderMembros() {
     const onde = k ? (k.dono === m.id ? 'no próprio quarto' : k.nome) : m.online ? (m.voz ? 'numa sala do app antigo' : 'fora de casa') : 'offline';
     const cor = c.corDe(m.id);
     const ir = emCasa() && m.casa && m.id !== c.eu;
-    return h('div', { class: 'membro' + (m.online ? '' : ' offline'), oncontextmenu: (e) => menuMembro(e, c, m) },
+    return h('div', { class: 'membro' + (m.online ? '' : ' offline'), oncontextmenu: (e) => menuMembro(e, c, m), onclick: (e) => { if (noCelular() && !e.target.closest('button')) menuMembro(e, c, m); } },
       avatar(m),
       h('div', { class: 'quem' },
         h('div', { class: 'nome', style: cor ? `color:${cor}` : null }, m.nome + (m.id === c.grupo.dono ? ' 👑' : '') + (m.id === c.eu ? ' (você)' : '')),
@@ -531,7 +548,7 @@ function abrirTv() {
   tvFechadaEm = null;
   tvMini = false;
   renderTv();
-  if (!tvDaqui()) $('tvLink').focus();
+  if (!tvDaqui() && !noCelular()) $('tvLink').focus();
 }
 // Com vídeo tocando, o botão TV alterna entre a barrinha e o painel inteiro.
 $('btnTv').onclick = () => {
@@ -567,8 +584,11 @@ function renderTv() {
   if (!temTvAqui()) { tvAberta = false; tvMini = prefs.get('tvMini', true); }
   const visivel = temTvAqui() && (tvAberta || (!!video && tvFechadaEm !== `${zonaAtual}/${video.k}`));
   // Sai da tela cheia antes de sumir, para não prender o mouse.
-  const cheia = document.fullscreenElement === $('tvPainel');
-  if (cheia && (!visivel || !video)) document.exitFullscreen().catch(() => {});
+  const cheia = emTelaCheia($('tvPainel')) && visivel && !!video;
+  if (!cheia && emTelaCheia($('tvPainel'))) {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else { falsaCheia = null; $('tvPainel').classList.remove('falsa-cheia'); }
+  }
   $('tvPainel').hidden = !visivel;
   marcar($('tvPainel'), 'cheia', cheia);
   $('tvCheia').title = cheia ? 'Sair da tela cheia' : 'Tela cheia, só para você';
@@ -646,6 +666,8 @@ window.addEventListener('message', (e) => {
   if (!atual || k !== atual.k) return;
   if (ev === 'fim') tvPedir('pular');
   if (ev === 'erro') { toast(`O YouTube não deixou tocar "${atual.titulo}".`, 4000); tvPedir('pular'); }
+  // No celular o vídeo também para sozinho (tela apagada, outro app): não pausa a TV de todo mundo.
+  if (NO_NAVEGADOR && (ev === 'pausou' || ev === 'tocou')) return;
   if (ev === 'pausou') tvPedir('pausar');
   if (ev === 'tocou') tvPedir('tocar');
   if (ev === 'tempo' && !tvArrastando) {
@@ -792,11 +814,11 @@ function renderDecoracao() {
   for (const b of document.querySelectorAll('[data-dec]')) marcar(b, 'ativa', b.dataset.dec === aba);
   const rolagem = $('decItens').scrollTop;
   $('decItens').replaceChildren(...catalogo().filter(([, m]) => (m.onde || 'chao') === aba).map(([t, m]) =>
-    h('button', { class: 'dec-item' + (item?.t === t ? ' sel' : ''), title: m.nome, onclick: () => pegarItem({ t, g: 0, c: cor }) },
+    h('button', { class: 'dec-item' + (item?.t === t ? ' sel' : ''), title: m.nome, onclick: () => (decoracao.item?.t === t ? soltarItem() : pegarItem({ t, g: 0, c: cor })) },
       Pixel.amostra(t, 0, m.tinta ? cor : 0), h('span', {}, m.nome))));
   $('decItens').scrollTop = rolagem;
   $('decDesfazer').disabled = !decoracao.antes.length;
-  $('decDica').textContent = item
+  $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`) : item
     ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
     : `Clique em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`;
   const { sel } = decoracao;
@@ -957,13 +979,14 @@ function arrastarItem() {
   mudarDecor({ itens: decoracao.decor.itens.filter((i) => i !== alvo) });
   moverFantasma();
 }
-window.addEventListener('mouseup', (e) => {
-  if (!decoracao || e.button !== 0) return;
+window.addEventListener('mouseup', (e) => { if (e.button === 0) soltarArrasto(); });
+function soltarArrasto() {
+  if (!decoracao) return;
   decoracao.arrasto = null;
   if (!decoracao.volta) return;
   if (mundo.mouse) aoDecorar(mundo.mouse);
   if (decoracao.volta) devolverItem(); // não coube, ou soltou fora do quarto
-});
+}
 
 $('decParede').onchange = () => mudarDecor({ parede: $('decParede').value });
 $('decPiso').onchange = () => mudarDecor({ piso: $('decPiso').value });

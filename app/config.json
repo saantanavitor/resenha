@@ -1,3 +1,4 @@
 {
-  "servidor": "https://resenha.resenha-server.workers.dev"
+  "servidor": "https://resenha.resenha-server.workers.dev",
+  "web": "https://saantanavitor.github.io/resenha/app/"
 }

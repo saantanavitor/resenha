@@ -103,6 +103,8 @@ class Conexao {
     this.reentrar = null; // { pos } para voltar ao mesmo lugar depois de uma queda
     this.quartos = [];
     this.sinuca = null; // a mesa da sala de jogos
+    this.deslocado = false; // estou usando em outro aparelho
+    this.tomar = !NO_NAVEGADOR; // ao conectar, tirar o outro aparelho do lugar (o PC, ao abrir, sempre faz isso)
     this.tvs = new Map(); // zona -> { fila, tocando, pos, em } (em = performance.now() de quando chegou)
   }
 
@@ -139,6 +141,8 @@ class Conexao {
   conectar() {
     const base = servidor().replace(/^http/, 'ws');
     const q = new URLSearchParams({ convite: this.g.convite, membro: this.g.membroId, token: this.g.token });
+    if (NO_NAVEGADOR) q.set('web', 1);
+    if (!this.tomar) q.set('volta', 1);
     const ws = new WebSocket(`${base}/api/ws?${q}`);
     this.ws = ws;
     ws.onopen = () => { this.tentativas = 0; };
@@ -157,15 +161,27 @@ class Conexao {
         toast(`Você foi removido da casa "${this.grupo.nome}".`, 5000);
         return;
       }
-      render();
-      if (e.code === 4001) {
-        toast('Você entrou nesta casa em outro lugar.');
+      if (e.code === 4003) {
+        this.reentrar = null;
+        removerGrupo(this);
+        toast('Este celular foi desconectado da sua conta.', 5000);
         return;
       }
+      this.deslocado = e.code === 4001;
+      render();
+      if (this.deslocado) return;
       if (this.encerrada) return;
       const espera = Math.min(15000, 1000 * 2 ** this.tentativas++);
       setTimeout(() => !this.encerrada && this.conectar(), espera);
     };
+  }
+
+  // Voltar a usar neste aparelho; quem estava em casa volta direto para dentro.
+  usarAqui() {
+    this.deslocado = false;
+    this.tomar = true;
+    this.conectar();
+    render();
   }
 
   fechar() {
@@ -181,6 +197,7 @@ class Conexao {
     switch (msg.type) {
       case 'init':
         this.online = true;
+        this.deslocado = this.tomar = false; // daqui em diante, reconectar sozinho não tira o outro aparelho
         this.grupo = msg.grupo;
         this.eu = msg.eu;
         this.iceServers = msg.iceServers;
@@ -206,6 +223,9 @@ class Conexao {
         }
         render();
         break;
+
+      case 'aparelho-codigo': mostrarCodigo(msg); break;
+      case 'aparelho-conectado': aoConectarCelular(); break;
 
       case 'membro': {
         const antes = this.membros.get(msg.membro.id);
@@ -492,7 +512,7 @@ function abrirMenu(e, itens) {
 function fecharMenu() {
   $('menu').hidden = true;
 }
-document.addEventListener('mousedown', (e) => { if (!$('menu').contains(e.target)) fecharMenu(); });
+document.addEventListener('pointerdown', (e) => { if (!$('menu').contains(e.target)) fecharMenu(); });
 window.addEventListener('blur', fecharMenu);
 
 const itemMenu = (texto, acao, classe = '') =>
@@ -670,17 +690,19 @@ entrada.addEventListener('input', () => {
   entrada.style.height = 'auto';
   entrada.style.height = entrada.scrollHeight + 'px';
 });
+function mandarMensagem() {
+  const texto = entrada.value.trim();
+  const canal = canalAtual();
+  if (!texto || !canal) return;
+  conexaoAtiva().enviar({ type: 'msg', canal: canal.id, texto });
+  entrada.value = '';
+  entrada.style.height = 'auto';
+}
 entrada.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) {
-    e.preventDefault();
-    const texto = entrada.value.trim();
-    const canal = canalAtual();
-    if (!texto || !canal) return;
-    conexaoAtiva().enviar({ type: 'msg', canal: canal.id, texto });
-    entrada.value = '';
-    entrada.style.height = 'auto';
-  }
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); mandarMensagem(); }
 });
+$('btnEnviar').onpointerdown = (e) => e.preventDefault(); // o teclado do celular continua aberto
+$('btnEnviar').onclick = mandarMensagem;
 
 // ── Transmissão em destaque ──────────────────────────────────────────────────
 const minhaPrevia = h('video', { autoplay: true, playsinline: true });
@@ -733,7 +755,18 @@ function icone(d) {
   return svg;
 }
 
+let falsaCheia = null;
+const emTelaCheia = (el) => document.fullscreenElement === el || falsaCheia === el;
+
 function alternarTelaCheia(el) {
+  // iPhone: só vídeo tem tela cheia de verdade; o resto cobre a página.
+  if (!el.requestFullscreen) {
+    const v = el.querySelector('video');
+    if (v?.webkitEnterFullscreen) return v.webkitEnterFullscreen();
+    falsaCheia = falsaCheia === el ? null : el;
+    el.classList.toggle('falsa-cheia', !!falsaCheia);
+    return renderTv();
+  }
   if (document.fullscreenElement) document.exitFullscreen();
   else el.requestFullscreen().catch(() => toast('Não foi possível abrir em tela cheia.'));
 }
@@ -1043,7 +1076,8 @@ function opcoesMic() {
   const antigo = prefs.get('ruido', true);
   return {
     micId: prefs.get('mic', ''),
-    ruido: prefs.get('ruidoModo', antigo === false ? 'desligada' : 'rnnoise'),
+    // O celular já limpa o som do microfone; a IA por cima só gastaria bateria.
+    ruido: prefs.get('ruidoModo', antigo === false ? 'desligada' : NO_NAVEGADOR ? 'navegador' : 'rnnoise'),
     gate: prefs.get('gate', true),
     gateDb: prefs.get('gateDb', -50),
   };
@@ -1099,7 +1133,7 @@ $('btnConfig').onclick = async () => {
     } catch {}
   }
   const preencher = (sel, tipo, atual) => {
-    sel.replaceChildren(h('option', { value: '' }, 'Padrão do Windows'),
+    sel.replaceChildren(h('option', { value: '' }, NO_NAVEGADOR ? 'Padrão do aparelho' : 'Padrão do Windows'),
       ...dispositivos.filter((d) => d.kind === tipo && d.deviceId !== 'default' && d.deviceId !== 'communications')
         .map((d) => h('option', { value: d.deviceId }, d.label || 'Dispositivo')));
     sel.value = atual;
@@ -1173,7 +1207,7 @@ $('cfgFechar').onclick = () => {
 };
 $('cfgSairGrupo').onclick = () => {
   const c = conexaoAtiva();
-  if (!c || !confirm(`Sair da casa "${c.grupo.nome}" neste PC? Seu quarto continua guardado, mas este PC perde o acesso.`)) return;
+  if (!c || !confirm(`Sair da casa "${c.grupo.nome}" ${NO_NAVEGADOR ? 'neste celular' : 'neste PC'}? Seu quarto continua guardado, mas este aparelho perde o acesso.`)) return;
   fecharConfig();
   removerGrupo(c);
 };
@@ -1366,7 +1400,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao', 'modalCinema', 'modalTmdb']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao', 'modalCinema', 'modalTmdb', 'modalCelular']) $(id).hidden = true;
   fecharSinuca();
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;
@@ -1402,5 +1436,6 @@ window.addEventListener('DOMContentLoaded', async () => {
   }
   if (!conexoes.has(ativo)) ativo = grupos[0]?.convite || null;
   render();
-  if (!grupos.length) abrirModalGrupo();
+  if (NO_NAVEGADOR) lerCodigoDoEndereco();
+  else if (!grupos.length) abrirModalGrupo();
 });

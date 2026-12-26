@@ -51,7 +51,7 @@ async function capturarMic(micId, ruido) {
     return { bruto: await pedir({ exact: micId }) };
   } catch (e) {
     console.warn('microfone escolhido falhou:', e.name, e.message);
-    return { bruto: await pedir(), aviso: 'O microfone escolhido não está disponível. Usando o padrão do Windows.' };
+    return { bruto: await pedir(), aviso: 'O microfone escolhido não está disponível. Usando o padrão.' };
   }
 }
 
@@ -63,7 +63,7 @@ function micMudo() {
 
 const MOTIVOS_MIC = {
   NotFoundError: 'nenhum microfone encontrado',
-  NotAllowedError: 'o Windows está bloqueando o microfone (Configurações → Privacidade → Microfone)',
+  NotAllowedError: NO_NAVEGADOR ? 'o navegador está sem permissão para usar o microfone (libere nas permissões deste site)' : 'o Windows está bloqueando o microfone (Configurações → Privacidade → Microfone)',
   NotReadableError: 'outro programa está usando o microfone',
 };
 const motivoMic = (e) => MOTIVOS_MIC[e.name] || [e.name, e.message].filter(Boolean).join(': ');
@@ -72,7 +72,7 @@ async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -
   const { bruto, aviso } = await capturarMic(micId, ruido);
   const pararBruto = () => bruto.getTracks().forEach((t) => t.stop());
   const ia = PROCESSADORES[ruido];
-  if (!ia && !gate) return { stream: bruto, parar: pararBruto, aviso };
+  if (!ia && !gate) return { stream: bruto, bruto, parar: pararBruto, aviso };
 
   const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' });
   const nos = [];
@@ -97,6 +97,7 @@ async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -
     atual.connect(destino);
     return {
       stream: destino.stream,
+      bruto,
       aviso,
       parar() {
         pararBruto();
@@ -105,8 +106,9 @@ async function abrirMic({ micId = '', ruido = 'rnnoise', gate = true, gateDb = -
       },
     };
   } catch (e) {
-    pararBruto();
     ctx.close().catch(() => {});
+    if (NO_NAVEGADOR) return { stream: bruto, bruto, parar: pararBruto, aviso }; // navegador sem o filtro: vai o som direto
+    pararBruto();
     throw e;
   }
 }
@@ -719,6 +721,11 @@ class RelayVoz {
   // ── Enviar ──
   async iniciarCaptura() {
     if (!this.stream) return;
+    if (typeof AudioEncoder === 'undefined') { // navegador antigo
+      if (!this.avisou) toast('Este navegador não consegue mandar a voz pelo servidor. Tente em outra rede ou atualize o celular.', 7000);
+      this.avisou = true;
+      return;
+    }
     const cap = {};
     this.cap = cap;
     cap.ctx = new AudioContext({ sampleRate: 48000 });
@@ -777,6 +784,7 @@ class RelayVoz {
 
   // ── Receber ──
   async receber(de, d) {
+    if (typeof AudioDecoder === 'undefined') return;
     await this.playerPronto;
     let r = this.receptores.get(de);
     if (!r) {

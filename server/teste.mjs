@@ -11,10 +11,11 @@ assert.equal(fs.readFileSync('src/casa.js', 'utf8'), fs.readFileSync('../app/ren
 const api = async (rota, corpo) => (await fetch(`${BASE}/api/${rota}`, { method: 'POST', body: JSON.stringify(corpo) })).json();
 
 class Cliente {
-  constructor(conta) {
+  constructor(conta, extra = '') {
     this.id = conta.membro.id;
     this.msgs = [];
-    this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/ws?convite=${conta.convite}&membro=${this.id}&token=${conta.token}`);
+    this.ws = new WebSocket(`${BASE.replace('http', 'ws')}/api/ws?convite=${conta.convite}&membro=${this.id}&token=${conta.token}${extra}`);
+    this.fechou = new Promise((r) => { this.ws.onclose = (e) => r(e.code); });
     this.ws.onmessage = (e) => { const m = JSON.parse(e.data); this.msgs.push(m); if (m.type === 'quartos' || m.type === 'init') this.planta = Casa.montar(m.quartos, m.comuns); };
   }
   enviar(m) { this.ws.send(JSON.stringify(m)); }
@@ -39,6 +40,36 @@ const b = new Cliente(bia);
 const ib = await b.espera('init');
 assert.equal(ib.membros.find((m) => m.id === b.id).quarto, 1);
 assert.equal((await a.espera('quartos')).quartos.length, 2);
+
+// Celular na mesma conta: código de uso único, sem mexer no acesso do PC
+{
+  a.enviar({ type: 'aparelho-codigo' });
+  const { codigo } = await a.espera('aparelho-codigo');
+  assert.ok(codigo.startsWith(ana.convite + '-'));
+  assert.match((await api('conectar', { codigo: ana.convite + '-errado22' })).erro, /inválido/);
+  const cel = await api('conectar', { codigo: codigo.toUpperCase() });
+  assert.equal(cel.membro.id, a.id);
+  assert.notEqual(cel.token, ana.token);
+  assert.equal((await a.espera('aparelho-conectado')).aparelhos, 1);
+  assert.match((await api('conectar', { codigo })).erro, /inválido/, 'o código valeu duas vezes');
+  assert.equal(await new Cliente(cel, '&web=1&volta=1').fechou, 4001); // o PC está aberto: o celular não toma o lugar sozinho
+  const m = new Cliente(cel, '&web=1');
+  await m.espera('init');
+  assert.equal(await a.fechou, 4001); // pediu para usar no celular: o PC sai
+  m.enviar({ type: 'aparelho-codigo' });
+  await m.espera('erro'); // celular não liga outro celular
+  assert.equal(await new Cliente(ana, '&volta=1').fechou, 4001);
+  const a2 = new Cliente(ana); // de volta ao PC, com o mesmo acesso de antes
+  await a2.espera('init');
+  assert.equal(await m.fechou, 4001);
+  a2.enviar({ type: 'aparelhos-sair' });
+  a2.enviar({ type: 'aparelho-codigo' });
+  assert.equal((await a2.espera('aparelho-codigo')).aparelhos, 0);
+  assert.equal(await new Cliente(cel, '&web=1').fechou, 4003);
+  Object.assign(a, a2);
+  a.msgs = a2.msgs;
+  a2.ws.onmessage = (e) => { const x = JSON.parse(e.data); a.msgs.push(x); if (x.type === 'quartos') a.planta = Casa.montar(x.quartos, x.comuns); };
+}
 
 // Entrar em casa: cada um no seu quarto
 a.enviar({ type: 'casa-entrar' });
