@@ -16,6 +16,8 @@ import sys
 import numpy as np
 from PIL import Image
 
+import acessorios
+
 AQUI = os.path.dirname(os.path.abspath(__file__))
 SAIDA = os.path.join(AQUI, 'saida')
 DESTINO = os.path.join(AQUI, '..', 'app', 'renderer', 'sprites.js')
@@ -145,7 +147,9 @@ def pessoas(meta):
     # Em cada camada fica só o que não é corpo.
     tira = np.isin(mat, [i for i, m in enumerate(mats) if m in do_corpo])
     tira[:ch] = False
-    return Image.fromarray(pintar(np.where(tira, -1, mat), tom, mats))
+    img = pintar(np.where(tira, -1, mat), tom, mats)
+    acessorios.aplicar(img, meta['camadas'], meta['poses'], CHAVES)
+    return Image.fromarray(img)
 
 
 def dados(img):

@@ -1,6 +1,7 @@
 # Personagens do Resenha. Cada camada (corpo, cabelo, acessório) é uma linha da folha, com
 # 4 direções x 5 poses. O corpo entra junto em todas para esconder o que ficaria atrás dele;
 # o pixelizar.py guarda só os pixels da camada, e o app monta e pinta o avatar na hora.
+# Os acessórios, o boné e a touca são desenhados à mão, em acessorios.py; aqui a camada fica vazia.
 # Materiais "k_*" são as cores que cada pessoa escolhe.
 import math
 from moveis import Malha
@@ -165,14 +166,19 @@ def testa(c0):
 def cabelo(m, tipo, pose, d=0):
     z = 25 + (-3 if pose == 'senta' else 0)
     k = 'k_cabelo'
-    if tipo in ('curto', 'topete', 'longo', 'coque', 'tranca', 'rabo'):
+    if tipo in ('curto', 'topete', 'longo', 'coque', 'tranca', 'rabo', 'bone', 'touca'):
         m.bola(0, .6, z + .6, 10.4, 8.4, 7.4, k, 32, testa(.35))
         if d != 2:
             m.bola(-4, -5, z + 6, 4.5, 2.5, 2, k, 12)
             m.bola(3.5, -5, z + 6.6, 4.5, 2.5, 2, k, 12)
     if tipo == 'topete':
-        m.bola(1, -2, z + 8, 7, 4, 4, k, 14)
-        m.bola(4, -3, z + 10.5, 4, 3, 3, k, 10)
+        if d % 2:
+            m.bola(1, -2, z + 8, 7, 4, 4, k, 14)
+            m.bola(4, -3, z + 10.5, 4, 3, 3, k, 10)
+        else:  # de frente e de costas, o topete só aparece por cima da cabeça
+            y, lado = (3, 1) if d == 0 else (-3, -1)
+            m.bola(-1 * lado, y, z + 6, 7, 3, 4, k, 14)
+            m.bola(3 * lado, y, z + 8, 4, 3, 3, k, 10)
     if tipo == 'longo':
         m.caixa(-10, -1, z - 12, 4, 6, 16, k)
         m.caixa(6, -1, z - 12, 4, 6, 16, k)
@@ -185,7 +191,9 @@ def cabelo(m, tipo, pose, d=0):
         for x in (-9, 9):
             for i in range(3):
                 m.bola(x, -2, z - 3 - i * 3.5, 2.2, 2, 2.2, k, 8)
-    if tipo == 'rabo':
+    if tipo == 'rabo' and d == 0:  # de frente, só a ponta por trás do ombro
+        m.bola(9, 3, z - 11, 3, 2, 5, k, 10)
+    elif tipo == 'rabo':
         m.bola(0, 8, z + 1.5, 2.6, 2.4, 2.6, 'k_extra', 10)
         for i in range(5):
             m.bola(0, 10.5 + min(i, 2) * .6, z - i * 3, 3.4 - i * .35, 2.8, 3, k, 10)
@@ -204,83 +212,6 @@ def cabelo(m, tipo, pose, d=0):
     if tipo == 'moicano':
         for i in range(6):
             m.bola(0, -4 + i * 2, z + 5.5 + 2 * math.sin((i + 1) / 7 * math.pi), 2.6, 2.2, 4, k, 10)
-    if tipo in ('bone', 'touca'):
-        m.bola(0, .6, z + .5, 10.2, 8.2, 7.2, k, 28,
-               lambda x, y, c: (y > .05 and -.55 < c < .4) or (abs(x) > .86 and -.2 < c < .4))
-    if tipo == 'bone':
-        m.bola(0, .6, z + 1.2, 10.6, 8.6, 7.8, 'k_extra', 28, lambda x, y, c: c > .15 + .7 * max(0, -y))
-        if d % 2:
-            m.caixa(-2, -12.5, z + 5.2, 4, 6, 1.2, 'k_extra')
-        elif d == 0:
-            m.caixa(-7.5, -10.5, z + 8.6, 15, 6, 1.6, 'k_extra')
-    if tipo == 'touca':
-        m.bola(0, .6, z + 1.2, 10.6, 8.6, 8.6, 'k_extra', 28, lambda x, y, c: c > .2 + .7 * max(0, -y))
-        m.bola(0, 1, z + 11, 3.2, 3, 3.2, 'branco', 12)
-        for i in range(9):  # barra dobrada, na altura da testa
-            a = math.pi * (1 + i / 8)
-            m.bola(math.cos(a) * 10, math.sin(a) * 5, z + 3 - math.sin(a) * 3.5, 2.6, 2, 2, 'k_extra', 8)
-
-
-def acessorio(m, tipo, pose, d=0):
-    desce = -3 if pose == 'senta' else 0
-    z = 25 + desce
-    if d == 2 and tipo in ('oculos', 'escuros', 'barba'):
-        return
-    if tipo == 'oculos':
-        for x in (-6, 1.2):
-            m.caixa(x, -8.2, z + .8, 5, .5, 5.5, 'preto')
-            m.caixa(x + 1, -8.6, z + 1.9, 3, .5, 3.4, 'ceu')
-        m.caixa(-1, -8.2, z + 4, 2.4, .5, 1, 'preto')
-    if tipo == 'escuros':
-        for x in (-6.5, .8):
-            m.caixa(x, -8.4, z + 1.4, 5.7, .6, 4.6, 'preto')
-        m.caixa(-1, -8.4, z + 4.4, 2, .6, 1.4, 'preto')
-        m.caixa(-5, -9, z + 4.4, 2, .5, 1, 'ceu')
-    if tipo == 'headset':
-        for i in range(13):
-            a = math.pi * i / 12
-            m.bola(math.cos(a) * 10.5, 0, z + 1 + math.sin(a) * 10.5, 1.6, 1.8, 1.6, 'preto', 8)
-        for x in (-10.5, 10.5):
-            m.bola(x, 0, z + 1, 2.6, 3.2, 4, 'k_extra', 12)
-        if d != 2:
-            m.caixa(-9, -8.6, z, 5.5, 1.2, 1.2, 'preto')
-    if tipo == 'barba':
-        m.bola(0, -.5, z - .5, 9.8, 7.8, 7, 'k_cabelo', 28, lambda x, y, c: c < .05 and y < .25)
-        m.caixa(-1.5, -8.6, z - .6, 3, .5, 1, 'k_boca')
-    if tipo == 'chapeu':
-        m.cil(0, 2, z + 8, 12.5, 1.2, 'palha', n=28)
-        m.cil(0, 2, z + 9, 8, 6, 'palha', r2=6.5)
-        m.cil(0, 2, z + 9.2, 8.3, 2, 'k_extra', 'palha')
-    if tipo == 'coroa':
-        if d % 2:  # de perfil
-            m.caixa(-2.5, -6, z + 5.5, 5, 13, 3.4, 'ouro')
-            for y in (-6, -.5, 5):
-                m.caixa(-2.5, y, z + 8.5, 4, 2, 2.4, 'ouro')
-            m.caixa(-3.4, -1, z + 6, 7, 2, 1.6, 'vermelho')
-        else:
-            m.caixa(-7.5, -2, z + 5.5, 15, 3, 3.6, 'ouro')
-            for x in (-7.5, -3.2, 1.2, 5.5):
-                m.caixa(x, -2, z + 9, 2, 1.5, 2.6, 'ouro')
-            for x, c in ((-5, 'azul'), (-1, 'vermelho'), (3, 'azul')):
-                m.caixa(x, -2.7, z + 6.2, 2, .8, 1.7, c)
-    if tipo == 'cachecol':
-        achatar(m, lambda p: p.cil(0, 0, 14.4 + desce, 7.4, 3.4, 'k_extra', r2=7, n=20), .68)
-        m.caixa(2, -5.6, 8 + desce, 3.4, 1.2, 8, 'k_extra')
-        m.caixa(2, -5.7, 9.2 + desce, 3.4, 1.2, 1.2, 'branco')
-    if tipo == 'gatinho':
-        for x in ((0,) if d % 2 else (-5.8, 5.8)):
-            m.add([(x - 3.6, 0, z + 4), (x + 3.6, 0, z + 4), (x, 0, z + 12), (x - 3.6, 2.5, z + 4), (x + 3.6, 2.5, z + 4), (x, 2.5, z + 12)],
-                  [(0, 1, 2), (4, 3, 5), (0, 2, 5, 3), (2, 1, 4, 5)], 'k_extra')
-            if d == 0:
-                m.add([(x - 1.7, -.4, z + 5), (x + 1.7, -.4, z + 5), (x, -.4, z + 9.5)], [(0, 1, 2)], 'rosa')
-            if d % 2:  # de perfil
-                m.caixa(-3, -3, z + 4.5, 6, 6, 3, 'k_extra')
-                m.caixa(-3, -1.5, z + 7, 6, 3.6, 2.5, 'k_extra')
-    if tipo == 'mochila':
-        m.caixa(-5.5, 4, 8 + desce, 11, 5, 11, 'k_extra')
-        m.caixa(-3.5, 9, 9 + desce, 7, 1.5, 5, 'k_extra')
-        for x in (-5.5, 3.5):
-            m.caixa(x, -4.6, 10 + desce, 2, 1, 7.4, 'k_extra')
 
 
 def folha():
@@ -297,8 +228,6 @@ def folha():
                     corpo(m, pose, d)
                 if cam in CABELOS:
                     cabelo(m, cam, pose, d)
-                if cam in ACESSORIOS:
-                    acessorio(m, cam, pose, d)
                 if d % 2:  # de perfil, a largura vira profundidade e desceria demais na tela
                     # e o que sai na frente do rosto (aba, franja, óculos) desce para a altura dos olhos.
                     m.v = [(x * .55, y, z + min(0, y + 3) * .6) if z > 18 else (x * .55, y * 1.25, z) for x, y, z in m.v]

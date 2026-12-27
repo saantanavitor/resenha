@@ -33,6 +33,8 @@ async function iniciarCasa() {
     aoDecorar,
     naMao: () => !!decoracao?.item && !decoracao.volta,
     aoTecla,
+    aoSeta: empurrarItem,
+    arrastando: () => !!decoracao?.volta,
     aoQuadro: () => { posicionarBarra(); atualizarAcoes(); },
     aoTocar: () => { $('emotes').hidden = true; },
     aoArrastar: () => { arrastarItem(); moverFantasma(); },
@@ -41,7 +43,7 @@ async function iniciarCasa() {
     falando: (id) => chamada?.rtc.falando.has(id),
   });
   window.mundo = mundo;
-  $('mundo').addEventListener('mousemove', () => { arrastarItem(); moverFantasma(); });
+  $('mundo').addEventListener('mousemove', () => { arrastarItem(); moverFantasma(); cursorDecorar(); });
   if (noCelular()) lateral.aberto = false; // no celular ela cobre o mapa
   aplicarLateral();
   animarPrevias();
@@ -289,7 +291,8 @@ function itensDoQuarto(q) {
 // ── Teclas ───────────────────────────────────────────────────────────────────
 
 function aoTecla(e) {
-  if (decoracao && e.code === 'KeyR') return girarItem();
+  if (decoracao && e.code === 'KeyR') return girarItem(e.shiftKey ? 3 : 1);
+  if (decoracao && e.code === 'Escape') { if (decoracao.item) soltarItem(); else selecionar(null); return; }
   if (decoracao && (e.code === 'Delete' || e.code === 'Backspace')) return excluirItem();
   if (e.code === 'Tab') { e.preventDefault(); return alternarLateral(); }
   if (e.code === 'Enter' && conexaoAtiva() && document.activeElement?.tagName !== 'BUTTON') { e.preventDefault(); return abrirLateral('chat', true); }
@@ -778,6 +781,7 @@ function fecharDecoracao() {
   const c = decoracao?.conexao;
   decoracao = null;
   mundo.edicao = null;
+  cursorDecorar();
   $('decorar').hidden = $('decBarra').hidden = true;
   if (c && c === conexaoAtiva()) aoMudarQuartos(c);
   renderTopo();
@@ -823,8 +827,8 @@ function renderDecoracao() {
   $('decItens').scrollTop = rolagem;
   $('decDesfazer').disabled = !decoracao.antes.length;
   $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar ou excluir. Arraste para mover.${mundo.folgaDaCamera() ? ' Arraste o chão para ver o resto.' : ''} ${decor.itens.length} de ${decoracao.max}.`) : item
-    ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
-    : `Clique em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`;
+    ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Esc cancela.`
+    : `Arraste para mover. Com um móvel selecionado: setas ajustam, R gira e Del exclui. ${decor.itens.length} de ${decoracao.max}.`;
   const { sel } = decoracao;
   mundo.edicao.sel = sel;
   $('decBarra').hidden = !sel;
@@ -883,24 +887,70 @@ function devolverItem() {
   decoracao.antes.pop();
   mudarDecor({ itens: [...decoracao.decor.itens, volta] }, false);
 }
-function girarItem() {
+// Girar roda o móvel no próprio eixo. A base muda de formato, então ele vai para a vaga mais
+// perto de onde estava, de preferência com as costas na parede se já estava encostado em uma.
+function girarItem(passo = 1) {
   const { item, sel, decor } = decoracao;
+  const vira = (i, n) => ({ ...i, g: ((i.g || 0) + n) % 4 });
   if (item) {
-    if (Casa.MOVEIS[item.t].giros) item.g = (item.g + 1) % 4;
+    if (!Casa.MOVEIS[item.t].giros) return;
+    const antes = Casa.base(item.t, item.g);
+    Object.assign(item, vira(item, passo));
+    const b = Casa.base(item.t, item.g);
+    if (decoracao.volta) { // continua preso pelo mesmo pedaço
+      const { pega } = decoracao;
+      decoracao.pega = { x: Math.floor(((pega.x + 0.5) / antes.w) * b.w), y: pega.y < 0 ? pega.y : Math.floor(((pega.y + 0.5) / antes.h) * b.h) };
+    }
     return moverFantasma();
   }
   if (!sel) return;
   if (!Casa.MOVEIS[sel.t].giros) return toast($('decGirar').title + '.');
-  // Girando, a base muda de formato: se não couber no mesmo canto, tenta logo ao lado.
   const outros = decor.itens.filter((i) => i !== sel);
-  const vizinhos = [0, -1, 1, -2, 2].flatMap((y) => [0, -1, 1, -2, 2].map((x) => [x, y])).sort((a, b) => Math.abs(a[0]) + Math.abs(a[1]) - Math.abs(b[0]) - Math.abs(b[1]));
-  for (const passo of [1, 2, 3]) {
-    for (const [dx, dy] of vizinhos) {
-      const novo = { ...sel, g: ((sel.g || 0) + passo) % 4, x: sel.x + dx, y: sel.y + dy };
-      if (cabeAqui(outros, novo)) return trocarItem(sel, novo);
-    }
+  const k = mundo.planta.porId.get(decoracao.z);
+  const era = Casa.base(sel.t, sel.g);
+  // Girando várias vezes seguidas, o eixo é sempre o mesmo: a volta inteira termina onde começou.
+  const eixo = decoracao.eixo?.i === sel ? decoracao.eixo : { x: sel.x + era.w / 2, y: sel.y + era.h / 2 };
+  const costas = (i) => { const b = Casa.base(i.t, i.g); return [i.y === 0, i.x + b.w === k.w, i.y + b.h === k.h, i.x === 0][i.g || 0]; };
+  const encostado = ENCOSTAM.has(sel.t) && (sel.x === 0 || sel.y === 0 || sel.x + era.w === k.w || sel.y + era.h === k.h);
+  for (const n of passo === 1 ? [1, 2, 3] : [3, 2, 1]) {
+    const novo = vira(sel, n);
+    const b = Casa.base(novo.t, novo.g);
+    const vaga = vagaPerto(outros, novo, eixo.x - b.w / 2, eixo.y - b.h / 2, 2.6, (i) => (encostado && costas(i) ? -1.6 : 0));
+    if (vaga) { decoracao.eixo = { ...eixo, i: vaga }; return trocarItem(sel, vaga); }
   }
   toast('Não há espaço para girar aqui. Arraste o móvel para um lugar mais livre.');
+}
+
+// O lugar livre mais perto de (x, y), até a distância longe. gosto: desconto para lugares melhores.
+function vagaPerto(itens, novo, x, y, longe, gosto = () => 0) {
+  let melhor = null;
+  for (let dy = Math.floor(y - longe); dy <= y + longe; dy++) {
+    for (let dx = Math.floor(x - longe); dx <= x + longe; dx++) {
+      const i = { ...novo, x: dx, y: dy };
+      const d = Math.hypot(dx - x, dy - y);
+      if (d > longe) continue;
+      const nota = d + gosto(i);
+      if ((!melhor || nota < melhor.nota - 1e-6) && cabeAqui(itens, i)) melhor = { i, nota };
+    }
+  }
+  return melhor?.i || null;
+}
+
+// Setas: empurram o móvel selecionado, um ladrilho por vez.
+function empurrarItem(d) {
+  if (!decoracao?.sel) return !!decoracao?.item;
+  const { sel, decor } = decoracao;
+  const parede = Casa.MOVEIS[sel.t].onde === 'parede';
+  const passo = parede && decoracao.comum ? 0.5 : 1;
+  const novo = { ...sel, x: sel.x + [0, -passo, 0, passo][d], y: sel.y + (parede ? 0 : [1, 0, -1, 0][d]) };
+  if ((novo.x !== sel.x || novo.y !== sel.y) && cabeAqui(decor.itens.filter((i) => i !== sel), novo)) trocarItem(sel, novo);
+  return true;
+}
+
+// A mãozinha mostra o que dá para pegar.
+function cursorDecorar() {
+  const t = mundo.mouse;
+  $('mundo').style.cursor = !decoracao ? '' : decoracao.item ? 'grabbing' : t && moveisEm(t) ? 'grab' : '';
 }
 function excluirItem() {
   if (decoracao.item) {
@@ -924,48 +974,75 @@ function desfazerDecor() {
 // Ladrilho do mapa -> posição dentro do meu quarto (parede = linha -1).
 function localNoQuarto(t, item) {
   const k = mundo.planta.porId.get(decoracao.z);
-  const y = t.y - k.y;
+  const parede = item && Casa.MOVEIS[item.t].onde === 'parede';
   // No cômodo comum, o que é de parede anda de meio em meio ladrilho, para dar para centralizar.
-  const meio = decoracao.comum && item && Casa.MOVEIS[item.t].onde === 'parede';
-  return { x: meio ? Math.floor((t.fx - k.x) * 2) / 2 : t.x - k.x, y: item && Casa.MOVEIS[item.t].onde === 'parede' ? (y >= -2 && y <= 0 ? -1 : -9) : y };
+  return { x: parede && decoracao.comum ? Math.floor((t.fx - k.x) * 2) / 2 : t.x - k.x, y: parede ? -1 : t.y - k.y };
 }
 
 function moverFantasma() {
   if (!decoracao?.item || !mundo.mouse) { if (mundo?.edicao) mundo.edicao.fantasma = null; return; }
-  const novo = { ...decoracao.item, ...localNoQuarto(mundo.mouse, decoracao.item) };
-  ajustarPega(novo);
-  novo.ok = decoracao.decor.itens.length < decoracao.max && cabeAqui(decoracao.decor.itens, novo);
-  mundo.edicao.fantasma = novo;
+  mundo.edicao.fantasma = lugarDoItem(mundo.mouse);
+}
+
+// Onde o que está na mão vai cair: embaixo do mouse, sem atravessar as paredes. Se ali não
+// couber, a vaga colada; sem vaga nenhuma, fica vermelho. null = o mouse saiu do cômodo.
+function lugarDoItem(t) {
+  const { item, decor } = decoracao;
+  const k = mundo.planta.porId.get(decoracao.z);
+  if (t.fx < k.x - 1.5 || t.fx > k.x + k.w + 1.5 || t.fy < k.y - 2.5 || t.fy > k.y + k.h + 1) return null;
+  const parede = Casa.MOVEIS[item.t].onde === 'parede';
+  const novo = { t: item.t, g: item.g, c: item.c, ...localNoQuarto(t, item) };
+  const b = Casa.base(novo.t, novo.g);
+  if (decoracao.volta) ajustarPega(novo);
+  else { // móvel novo: o mouse segura pelo meio
+    novo.x -= Math.floor((b.w - 1) / 2);
+    if (!parede) novo.y -= Math.floor((b.h - 1) / 2);
+  }
+  novo.x = Math.max(0, Math.min(k.w - b.w, novo.x));
+  if (!parede) novo.y = Math.max(0, Math.min(k.h - b.h, novo.y));
+  if (decor.itens.length >= decoracao.max) return { ...novo, ok: false };
+  if (cabeAqui(decor.itens, novo)) return { ...novo, ok: true };
+  const vaga = parede ? null : vagaPerto(decor.itens, novo, novo.x, novo.y, 1.5);
+  return vaga ? { ...vaga, ok: true } : { ...novo, ok: false };
 }
 
 // Arrastando, o móvel continua preso pelo ponto em que foi pego.
 function ajustarPega(novo) {
   if (!decoracao.volta) return;
   novo.x -= decoracao.pega.x;
-  if (novo.y !== -1 && novo.y !== -9) novo.y -= decoracao.pega.y;
+  if (Casa.MOVEIS[novo.t].onde !== 'parede') novo.y -= decoracao.pega.y;
+}
+
+// O móvel embaixo do mouse. Vale clicar em qualquer parte do desenho; se não acertar nenhum,
+// vale o ladrilho (móvel antes de tapete).
+function moveisEm(t) {
+  const { decor, z } = decoracao;
+  const k = mundo.planta.porId.get(z);
+  const i = mundo.itemEm(t);
+  const igual = i && decor.itens.find((d) => d.t === i.t && d.x === i.x - k.x && (Casa.MOVEIS[d.t].onde === 'parede' || d.y === i.y - k.y));
+  if (igual && Casa.MOVEIS[igual.t].onde !== 'tapete') return igual;
+  const p = localNoQuarto(t);
+  const achados = decor.itens.filter((d) => {
+    const b = Casa.base(d.t, d.g);
+    return Casa.MOVEIS[d.t].onde !== 'parede' && p.x >= d.x && p.x < d.x + b.w && p.y >= d.y && p.y < d.y + b.h;
+  });
+  return achados.filter((d) => Casa.MOVEIS[d.t].onde !== 'tapete').pop() || igual || achados.pop() || null;
 }
 
 function aoDecorar(t) {
   const { item, decor } = decoracao;
   if (item) {
-    const novo = { t: item.t, g: item.g, c: item.c, ...localNoQuarto(t, item) };
-    ajustarPega(novo);
     if (decor.itens.length >= decoracao.max) return toast('O cômodo já está cheio.');
-    if (!cabeAqui(decor.itens, novo)) return toast('Não cabe aí. A frente da porta precisa ficar livre.');
+    const lugar = lugarDoItem(t);
+    if (!lugar) return;
+    const { ok, ...novo } = lugar;
+    if (!ok) return toast('Não cabe aí. A frente da porta precisa ficar livre.');
     const lembrar = !decoracao.volta;
     Object.assign(decoracao, { item: null, volta: null, sel: novo });
     mundo.edicao.fantasma = null;
     return mudarDecor({ itens: [...decor.itens, novo] }, lembrar);
   }
-  // Nada na mão: seleciona o que está embaixo do mouse (móvel antes de tapete).
-  const p = localNoQuarto(t);
-  const toca = (i) => {
-    const b = Casa.base(i.t, i.g);
-    if (Casa.MOVEIS[i.t].onde === 'parede') return p.y < 0 && p.y >= -2 && p.x >= i.x && p.x < i.x + b.w;
-    return p.x >= i.x && p.x < i.x + b.w && p.y >= i.y && p.y < i.y + b.h;
-  };
-  const achados = decor.itens.filter(toca);
-  const alvo = achados.filter((i) => Casa.MOVEIS[i.t].onde !== 'tapete').pop() || achados.pop();
+  const alvo = moveisEm(t);
   selecionar(alvo || null);
   decoracao.arrasto = alvo ? { alvo, ...t } : null;
 }

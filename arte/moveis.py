@@ -67,6 +67,10 @@ ITENS = {}
 GIRAM = set('''cama cama_casal criado_mudo guarda_roupa escrivaninha mesa_pc mesa_centro tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cachorro cooler rede beliche comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria telescopio cavalete urso gato bicicleta skate barraca esteira trofeus tapete_m tapete_g tapete_felpudo tapete_arco tapete_gato'''.split())
 
 
+# Têm costas: em qualquer posição ficam rentes à parede (a mesma lista está no app/renderer/mundo.js).
+ENCOSTAM = set('''cama cama_casal beliche criado_mudo guarda_roupa escrivaninha mesa_pc tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cooler comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria bicicleta trofeus sofa2 sofa3 poltrona urso'''.split())
+
+
 def item(nome, w, h, giros=1, **extra):
     """Registra um sprite com base de w x h ladrilhos; giros=4 cria nome_0..nome_3
     (frente para baixo, esquerda, cima, direita)."""
@@ -75,6 +79,9 @@ def item(nome, w, h, giros=1, **extra):
         for g in range(giros):
             m = Malha()
             fn(m)
+            if nome in ENCOSTAM:
+                folga = h * T - 1 - max(y for _, y, _ in m.v)
+                m.v = [(x, y + max(0, folga), z) for x, y, z in m.v]
             m.girar(g, w * T, h * T)
             ww, hh = (h, w) if g % 2 else (w, h)
             ITENS[f'{nome}_{g}' if giros > 1 else nome] = dict(malha=m, w=ww, h=hh, **extra)
