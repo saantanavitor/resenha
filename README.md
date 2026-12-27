@@ -10,7 +10,7 @@ um bonequinho pela casa: quem está no mesmo cômodo se ouve, e quem está em ou
 1. Abra o `Resenha-Setup.exe`. Se o Windows mostrar "O Windows protegeu o computador",
    clique em **Mais informações** → **Executar assim mesmo** (o app não tem assinatura paga).
 2. Escolha um apelido e cole o **código de convite** que seu amigo mandou.
-3. Clique em **Entrar em casa**. Ande com WASD, com as setas ou clicando no chão (Shift corre).
+3. Clique em **Entrar em casa**. Ande com WASD, com as setas ou clicando no chão (Shift corre). Duas direções juntas andam na diagonal, e o teclado numérico também anda (7, 9, 1 e 3 são as diagonais). Ctrl + direção, ou Ctrl + clique, vira o boneco sem sair do lugar.
 
 O app se atualiza sozinho quando sai uma versão nova.
 

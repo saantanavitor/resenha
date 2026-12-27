@@ -7,7 +7,7 @@ const nomeDe = (id) => conexaoAtiva()?.membros.get(id)?.nome || 'Alguém';
 const enviarCine = (dados) => conexaoAtiva()?.enviar({ type: 'cine', ...dados });
 const urlPoster = (f) => (f?.poster ? `https://image.tmdb.org/t/p/w342/${f.poster}` : null);
 const nomeFilme = (f) => f.titulo + (f.ano ? ` (${f.ano})` : '');
-let querTmdb = false; // pediu a vez: quando ela vier, abre o TMDB
+let querTmdb = false; // pediu a vez: quando ela vier, abre a janela do cinema
 
 // ── Vez de escolher ──────────────────────────────────────────────────────────
 
@@ -27,7 +27,7 @@ function renderCinema() {
   $('cnTitulo').textContent = !cine ? 'Quem vai escolher o filme?' : minha ? 'Você escolhe o filme' : `${nomeDe(cine.dono)} escolhe o filme`;
   $('cnTexto').textContent = !cine ? 'Só uma pessoa por vez escolhe e transmite no cinema. A vez acaba quando ela sai da sala.'
     : NO_NAVEGADOR && minha ? (podeTransmitir() ? 'Abra o filme no seu computador e transmita a guia ou a janela para todo mundo assistir. O cartaz no telão só dá para pôr pelo app de Windows.'
-      : 'Para pôr um filme em cartaz e transmitir, use o Resenha no computador. Daqui dá para tocar YouTube no telão, pelo botão TV.')
+      : 'Para pôr um filme em cartaz e transmitir, use o Resenha no computador. Daqui dá para tocar YouTube no telão.')
     : !minha ? 'Quando essa pessoa sair do cinema ou passar a vez, você pode escolher.'
       : filme ? 'O filme já está em cartaz. Abra o Stremio aqui mesmo, ou transmita outra janela do seu PC.'
         : 'Abra o Stremio para passar um filme ou canal aqui no telão. Se quiser, coloque o cartaz pelo TMDB.';
@@ -45,6 +45,7 @@ function renderCinema() {
     minha && !NO_NAVEGADOR ? botao(filme ? 'Trocar o cartaz' : 'Pôr cartaz (TMDB)', abrirTmdb, 'secundario') : null,
     minha && podeTransmitir() && !chamada?.rtc.tela ? botao('Transmitir uma janela', () => { fechar(); $('btnTransmitir').click(); }, NO_NAVEGADOR ? '' : 'secundario') : null,
     minha && !NO_NAVEGADOR ? botao('Abrir o Stremio', abrirSite) : null,
+    NO_NAVEGADOR && (minha || !cine) ? botao('YouTube', () => { fechar(); abrirTv(); }, 'secundario') : null,
   ].filter(Boolean));
 }
 
@@ -64,7 +65,7 @@ function pararSeNaoForMinhaVez(vezLivre) {
 }
 
 function aoEntrarNoCinema() {
-  if (zonaAtual !== 'cinema') { 
+  if (zonaAtual !== 'cinema') {
     $('modalCinema').hidden = $('modalTmdb').hidden = $('modalSite').hidden = true;
     querTmdb = false;
     if (chamada?.rtc.tela && chamada.rtc.doSite) { chamada.rtc.pararTransmissao(); toast('Você saiu do cinema e o filme parou.'); }
@@ -92,7 +93,7 @@ function atualizarCartaz() {
   const cine = conexaoAtiva()?.cine;
   const url = urlPoster(cine?.filme);
   if (posterAtual?.src !== url) posterAtual = url ? Object.assign(new Image(), { src: url }) : null;
-  mundo.cartaz = !cine ? { titulo: 'Quem vai escolher o filme?', sub: 'Use o totem ao lado do telão' }
+  mundo.cartaz = !cine ? { titulo: 'Stremio', sub: 'Escolha o filme no totem ao lado', play: true }
     : cine.filme ? { titulo: nomeFilme(cine.filme), sub: `escolhido por ${nomeDe(cine.dono)}`, img: posterAtual }
       : { titulo: `${nomeDe(cine.dono)} está escolhendo o filme`, sub: 'A sessão já começa' };
 }
@@ -133,6 +134,7 @@ $('stPassar').onclick = async () => {
   if (!chamada) return;
   if (siteNoTelao()) return chamada.rtc.pararTransmissao();
   try {
+    if (tvDaqui()) tvPedir('desligar'); // o YouTube que ficou no telão não toca junto
     await chamada.rtc.transmitir('site', { modo: 'site' }, prefs.get('qualidade', '720p60'));
   } catch (e) {
     toast('Não foi possível passar no telão: ' + e.message, 5000);

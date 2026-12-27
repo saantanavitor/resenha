@@ -83,6 +83,22 @@ a.andar([{ x: a.pos.x - 1, y: a.pos.y }]);
 assert.equal((await b.espera('m')).x, Casa.inicio(a.planta, 0).x - 1);
 a.enviar({ type: 'm', x: 5, y: 12, d: 0 });
 assert.equal((await a.espera('m', (m) => m.volta)).x, a.pos.x);
+{ // Diagonal: anda no espaço livre e não corta quina de parede
+  const p = a.planta;
+  let livres = 0;
+  for (let y = 0; y < p.altura; y++) {
+    for (let x = 0; x < p.largura; x++) {
+      if (!Casa.livre(p, x, y)) continue;
+      for (const [dx, dy] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
+        if (!Casa.vizinho(p, { x, y }, x + dx, y + dy)) continue;
+        livres++;
+        assert.ok(Casa.zonaEm(p, x + dx, y) && Casa.zonaEm(p, x, y + dy), 'diagonal pela parede');
+      }
+    }
+  }
+  assert.ok(livres > 500);
+  assert.ok(!Casa.vizinho(p, { x: 5, y: 12 }, 5.5, 12) && !Casa.vizinho(p, { x: 5, y: 12 }, 7, 12));
+}
 
 // Apelido novo aparece para os outros e no quarto
 a.enviar({ type: 'apelido', nome: 'Aninha' });

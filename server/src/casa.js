@@ -454,25 +454,41 @@ globalThis.Casa = (() => {
     return Math.max(0, Math.min(1, (9 - d) / 6));
   }
 
-  // Caminho mais curto até (x, y) ou até o ladrilho livre mais perto dele.
+  // Dá para ir de "de" até o vizinho (x, y), em linha reta ou na diagonal? A diagonal não corta
+  // quina de parede nem passa espremida entre dois móveis.
+  function vizinho(p, de, x, y) {
+    if (!Number.isInteger(x) || !Number.isInteger(y) || Math.abs(x - de.x) > 1 || Math.abs(y - de.y) > 1 || !livre(p, x, y)) return false;
+    if (x === de.x || y === de.y) return true;
+    return !!zonaEm(p, x, de.y) && !!zonaEm(p, de.x, y) && (livre(p, x, de.y) || livre(p, de.x, y));
+  }
+
+  // O passo inteiro: o lugar existe e a pessoa pode entrar nele. O servidor confere com esta mesma função.
+  const podeAndar = (p, de, x, y, membro, liberado) => vizinho(p, de, x, y) && podePassar(p, de, x, y, membro, liberado);
+
+  // Caminho mais curto até (x, y) ou até o ladrilho livre mais perto dele. A diagonal custa 1,4.
+  // entra(x, y, de): se a pessoa pode dar aquele passo.
   function caminho(p, de, para, entra = () => true) {
     const w = p.largura;
     const ini = de.y * w + de.x;
     const antes = new Map([[ini, -1]]);
-    const fila = [ini];
+    const custo = new Map([[ini, 0]]);
+    const filas = [[ini]]; // filas[c]: ladrilhos a custo c
     let melhor = ini;
     const dist = (i) => Math.abs((i % w) - para.x) + Math.abs(Math.floor(i / w) - para.y);
-    for (let k = 0; k < fila.length; k++) {
-      const i = fila[k];
-      if (dist(i) < dist(melhor)) melhor = i;
-      if (dist(i) === 0) break;
-      const x = i % w;
-      const y = Math.floor(i / w);
-      for (const [dx, dy] of [[0, 1], [-1, 0], [0, -1], [1, 0]]) {
-        const j = (y + dy) * w + x + dx;
-        if (!livre(p, x + dx, y + dy) || antes.has(j) || !entra(x + dx, y + dy)) continue;
-        antes.set(j, i);
-        fila.push(j);
+    for (let c = 0; c < filas.length && dist(melhor); c++) {
+      for (const i of filas[c] || []) {
+        if (custo.get(i) !== c) continue; // já achei um jeito mais curto
+        if (dist(i) < dist(melhor)) melhor = i;
+        const x = i % w;
+        const y = Math.floor(i / w);
+        for (const [dx, dy] of [[0, 1], [-1, 0], [0, -1], [1, 0], [-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+          const j = (y + dy) * w + x + dx;
+          const novo = c + (dx && dy ? 14 : 10);
+          if (novo >= (custo.get(j) ?? Infinity) || !vizinho(p, { x, y }, x + dx, y + dy) || !entra(x + dx, y + dy, { x, y })) continue;
+          custo.set(j, novo);
+          antes.set(j, i);
+          (filas[novo] ||= []).push(j);
+        }
       }
     }
     const passos = [];
@@ -544,7 +560,7 @@ globalThis.Casa = (() => {
 
   return {
     COMIDAS, GOLES, MOVEIS, CORES, PISOS, PAREDES, AVATAR, ALTURA, QW, QH, PORTA_Q, MAX_ITENS, PEDRAS,
-    montar, base, livre, zonaEm, temTv, naAgua, inicio, podeEntrar, podePassar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar, mesmaPlanta,
+    montar, base, livre, zonaEm, temTv, naAgua, inicio, podeEntrar, podePassar, vizinho, podeAndar, ouve, caminho, decorPadrao, TINTAS, MESA, mesaPadrao, limparMesa, mesaDoQuarto, acompanhar, mesmaPlanta,
     limparAvatar, avatarPadrao, cabe, limparDecor, ARRUMAVEIS, MAX_COMUM, padraoComum, cabeComum, limparComum,
   };
 })();

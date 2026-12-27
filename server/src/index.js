@@ -404,8 +404,7 @@ export class Grupo extends DurableObject {
     const d = [0, 1, 2, 3].includes(msg.d) ? msg.d : 0;
     const zonaDe = Casa.zonaEm(p, de.x, de.y);
     const zona = Casa.zonaEm(p, x, y);
-    const umPasso = Math.abs(x - de.x) + Math.abs(y - de.y) <= 1;
-    if (!umPasso || !Casa.livre(p, x, y) || !Casa.podePassar(p, de, x, y, att.membro, att.liberado)) {
+    if (!Casa.podeAndar(p, de, x, y, att.membro, att.liberado)) { // parado no mesmo lugar também vale: só se virou
       ws.send(JSON.stringify({ type: 'm', id: att.membro, ...de, volta: 1 }));
       return;
     }
