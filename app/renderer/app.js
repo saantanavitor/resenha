@@ -904,12 +904,21 @@ const hwndDe = (fonteId) => (fonteId.startsWith('window:') ? fonteId.split(':')[
 $('btnTransmitir').onclick = async () => {
   if (!chamada) return;
   if (chamada.rtc.tela) { chamada.rtc.pararTransmissao(); return; }
+  if (!podeTransmitir()) return toast('Este navegador não deixa transmitir a tela.');
   if (!possoTransmitirAqui()) return; // no cinema, só quem está com a vez
   fonteSel = null;
   appsComSom = null;
   $('fontesOk').disabled = true;
   $('fonteQualidade').value = prefs.get('qualidade', '720p60');
   $('modalFontes').hidden = false;
+  if (NO_NAVEGADOR) { // quem escolhe a janela é o próprio navegador
+    fonteSel = 'navegador';
+    $('fontesOk').disabled = $('fontesWeb').hidden = false;
+    $('fontes').hidden = document.querySelector('[data-fonte]').parentElement.hidden = true;
+    $('fonteSom').replaceChildren(h('option', { value: 'sistema' }, 'Com som'), h('option', { value: 'nenhum' }, 'Sem som'));
+    $('fonteSom').value = prefs.get('somModo', 'sistema') === 'nenhum' ? 'nenhum' : 'sistema';
+    return;
+  }
   $('fontes').replaceChildren(h('p', { class: 'dica' }, 'Carregando…'));
   [fontes, audioAppDisponivel] = await Promise.all([window.resenha.fontes(), window.resenha.audioApp.disponivel()]);
   renderFontes();
@@ -993,8 +1002,11 @@ $('fontesOk').onclick = async () => {
   $('modalFontes').hidden = true;
   try {
     const stream = await chamada.rtc.transmitir(fonteSel, som, qualidade);
-    if (som.modo === 'sistema' && !stream.getAudioTracks()[0]) toast('Transmitindo sem som: o Windows não liberou o áudio do PC.', 4000);
+    if (som.modo === 'sistema' && !stream.getAudioTracks()[0]) {
+      toast(NO_NAVEGADOR ? 'Transmitindo sem som. Para ir com som, transmita de novo e marque a opção de compartilhar o áudio.' : 'Transmitindo sem som: o Windows não liberou o áudio do PC.', 5000);
+    }
   } catch (e) {
+    if (NO_NAVEGADOR && e.name === 'NotAllowedError') return; // desistiu na janela do navegador
     toast('Não foi possível transmitir: ' + e.message, 5000);
   }
 };
@@ -1210,7 +1222,7 @@ $('cfgFechar').onclick = () => {
 };
 $('cfgSairGrupo').onclick = () => {
   const c = conexaoAtiva();
-  if (!c || !confirm(`Sair da casa "${c.grupo.nome}" ${NO_NAVEGADOR ? 'neste celular' : 'neste PC'}? Seu quarto continua guardado, mas este aparelho perde o acesso.`)) return;
+  if (!c || !confirm(`Sair da casa "${c.grupo.nome}" ${noCelular() ? 'neste celular' : NO_NAVEGADOR ? 'neste navegador' : 'neste PC'}? Seu quarto continua guardado, mas este aparelho perde o acesso.`)) return;
   fecharConfig();
   removerGrupo(c);
 };

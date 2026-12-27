@@ -96,7 +96,8 @@ function lerCodigoDoEndereco() {
 
 if (NO_NAVEGADOR) {
   $('cfgCelular').hidden = noCelular(); // navegador do computador também pode ser o aparelho principal
-  $('cfgAvancado').hidden = $('btnTransmitir').hidden = true;
+  $('cfgAvancado').hidden = true;
+  $('btnTransmitir').hidden = !navigator.mediaDevices?.getDisplayMedia;
   $('sgPc').hidden = true;
   $('sgWeb').hidden = false;
   $('sgWeb').onsubmit = (e) => { e.preventDefault(); conectarAparelho($('ccCodigo').value); };
