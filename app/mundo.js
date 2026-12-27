@@ -1134,9 +1134,9 @@ class Mundo {
     const x = (c.x + s.x) * 32;
     const y = (c.y + Math.max(0, s.y)) * 32 - (parede ? 54 : 0);
     const h = parede ? 54 : b.h * 32;
-    g.fillStyle = 'rgba(242,187,63,.22)';
+    g.fillStyle = 'rgba(88,101,242,.28)';
     g.fillRect(x, y, b.w * 32, h);
-    g.strokeStyle = '#f2bb3f';
+    g.strokeStyle = '#7983f5';
     g.lineWidth = 2;
     g.strokeRect(x + 1, y + 1, b.w * 32 - 2, h - 2);
   }
@@ -1168,7 +1168,7 @@ class Mundo {
       const lh = (px + 6) * dpr;
       g.fillStyle = fundo;
       g.beginPath();
-      g.roundRect(Math.round(x - lw / 2), Math.round(y - lh / 2), Math.round(lw), Math.round(lh), 4 * dpr);
+      g.roundRect(Math.round(x - lw / 2), Math.round(y - lh / 2), Math.round(lw), Math.round(lh), 7 * dpr);
       g.fill();
       g.fillStyle = cor;
       g.fillText(texto, x + (sinal ? 6 * dpr : 0), y + 0.5 * dpr);
@@ -1187,7 +1187,7 @@ class Mundo {
       for (const c of this.planta.vaos) {
         if (Math.abs(c.porta.x + c.porta.w / 2 - eu.px - 0.5) > 6) continue;
         const [x, y] = tela((c.porta.x + c.porta.w / 2) * 32, c.y < 10 ? c.porta.y * 32 + 2 : (c.porta.y + 1) * 32 - 8);
-        pilula((c.trancado ? '🔒 ' : '') + c.nome, x, y, { fundo: 'rgba(43,29,47,.88)', cor: c.dono === this.eu ? '#ffd978' : '#fff3dc' });
+        pilula((c.trancado ? '🔒 ' : '') + c.nome, x, y, { fundo: 'rgba(18,18,20,.82)', cor: c.dono === this.eu ? '#b9bfff' : '#f2f3f5' });
       }
     }
 
@@ -1196,7 +1196,7 @@ class Mundo {
       for (const m of this.planta.mesas) {
         if (!m.nome) continue;
         const [x, y] = tela((m.x + 0.5) * 32, m.placa * 32);
-        pilula(m.nome, x, y, { fundo: 'rgba(43,29,47,.88)', cor: m.dono === this.eu ? '#ffd978' : '#fff3dc', px: 10 });
+        pilula(m.nome, x, y, { fundo: 'rgba(18,18,20,.82)', cor: m.dono === this.eu ? '#b9bfff' : '#f2f3f5', px: 10 });
       }
     }
 
@@ -1222,11 +1222,11 @@ class Mundo {
       let y = y0 - 9 * dpr;
       const fala = this.cbs.falando?.(p.id);
       const lh = pilula(p.nome + (this.alcoolDe(p) > 3 ? ' 🥴' : '') + (p.surdo ? ' 🎧' : ''), x, y, {
-        fundo: fala ? '#2f7d4a' : p.id === this.eu ? 'rgba(160,82,45,.92)' : 'rgba(43,29,47,.85)',
+        fundo: fala ? '#2f7d4a' : p.id === this.eu ? 'rgba(88,101,242,.92)' : 'rgba(18,18,20,.78)',
         sinal: fala ? '#b6ffc9' : p.mudo || p.surdo ? '#ff6b5e' : null,
       });
       y -= lh + 3 * dpr;
-      if (p.stream) { y -= pilula('AO VIVO', x, y, { fundo: '#e0443b', px: 9.5, peso: 800 }) + 3 * dpr; }
+      if (p.stream) { y -= pilula('AO VIVO', x, y, { fundo: '#e03238', px: 9.5, peso: 800 }) + 3 * dpr; }
       if (p.nota && agora - p.nota < 900) { // tocando violão
         const t = (agora - p.nota) / 900;
         g.globalAlpha = 1 - t;
@@ -1253,8 +1253,8 @@ class Mundo {
       uso.rotulo = rotulo;
       if (noCelular()) return; // vira botão na tela
       const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
-      if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
-      pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#f2bb3f', cor: '#2b1d2f', px: 12, peso: 700 });
+      if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#5865f2', px: 12, peso: 700 });
+      pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#5865f2', px: 12, peso: 700 });
     }
   }
 
@@ -1270,14 +1270,14 @@ class Mundo {
     const lw = Math.min(260 * dpr, Math.max(...linhas.map((l) => g.measureText(l).width)) + 18 * dpr);
     const lh = linhas.length * alt + 10 * dpr;
     const by = y + 6 * dpr - lh;
-    g.fillStyle = '#fff8ea';
-    g.strokeStyle = '#2b1d2f';
+    g.fillStyle = '#f2f3f5';
+    g.strokeStyle = '#1a1a1e';
     g.lineWidth = 2 * dpr;
     g.beginPath();
-    g.roundRect(x - lw / 2, by, lw, lh, 6 * dpr);
+    g.roundRect(x - lw / 2, by, lw, lh, 10 * dpr);
     g.stroke();
     g.fill();
-    g.fillStyle = '#2b1d2f';
+    g.fillStyle = '#1a1a1e';
     linhas.forEach((l, i) => g.fillText(l, x, by + 5 * dpr + alt * (i + 0.5), lw - 8 * dpr));
   }
 }
