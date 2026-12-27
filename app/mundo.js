@@ -341,6 +341,30 @@ const VAO = 9; // entre o último ladrilho e as paredes dos lados sobra um peda�
 
 const EMOTES = ['👋', '😂', '❤️', '👍', '🔥', '🍺', '💤', '🎉'];
 
+// O que dá para fazer em cada lugar: aparece no letreiro e, de perto, no botão E.
+const ROTULOS = {
+  tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', mesa: 'Personalizar minha mesa',
+  geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão', filme: 'Escolher o filme',
+};
+
+// A setinha dos lugares interativos.
+let desenhoSeta = null;
+function seta() {
+  if (desenhoSeta) return desenhoSeta;
+  desenhoSeta = Pixel.tela(9, 8);
+  const g = desenhoSeta.getContext('2d');
+  const pintar = (cor, folga) => {
+    g.fillStyle = cor;
+    [3, 3, 7, 5, 3, 1].forEach((l, y) => g.fillRect((9 - l) / 2 - folga, y + 1 - folga, l + folga * 2, 1 + folga * 2));
+  };
+  pintar('#1a1420', 1);
+  pintar('#ffd34d', 0);
+  return desenhoSeta;
+}
+
+// Para onde o boneco olha andando (dx, dy): 0 baixo, 1 esquerda, 2 cima, 3 direita. Na diagonal, de lado.
+const ladoDe = (dx, dy) => (dx ? (dx < 0 ? 1 : 3) : dy < 0 ? 2 : 0);
+
 class Mundo {
   constructor(canvas, cbs = {}) {
     this.cv = canvas;
@@ -350,7 +374,8 @@ class Mundo {
     this.pessoas = new Map();
     this.eu = null; // id de quem está jogando
     this.ativo = false; // só anda quem já entrou em casa
-    this.teclas = new Set();
+    this.teclas = new Map(); // tecla de andar apertada -> [dx, dy]; duas juntas dão a diagonal
+    this.toque = null; // tecla solta antes de virar passo: ainda vale um
     this.rota = [];
     this.cam = null;
     this.zoom = null; // null = automático
@@ -533,12 +558,33 @@ class Mundo {
   irAte(x, y) {
     const p = this.pessoas.get(this.eu);
     if (!p || !this.ativo) return;
-    this.rota = Casa.caminho(this.planta, p, { x, y }, (a, b) => this.possoPisar(a, b));
+    this.rota = Casa.caminho(this.planta, p, { x, y }, (a, b, de) => Casa.podeAndar(this.planta, de, a, b, this.eu, this.liberado));
   }
 
   possoPisar(x, y) {
-    if (!Casa.livre(this.planta, x, y)) return false;
-    return Casa.podePassar(this.planta, this.pessoas.get(this.eu), x, y, this.eu, this.liberado);
+    return Casa.podeAndar(this.planta, this.pessoas.get(this.eu), x, y, this.eu, this.liberado);
+  }
+
+  // Muda para onde estou olhando, sem sair do lugar.
+  virar(d) {
+    const p = this.pessoas.get(this.eu);
+    if (!p || !this.ativo || p.d === d) return;
+    p.d = d;
+    this.cbs.aoPasso?.(p.x, p.y, d);
+  }
+
+  pararDeAndar() {
+    this.teclas.clear();
+    this.toque = null;
+    this.rota = [];
+  }
+
+  // Direção das teclas apertadas agora. Em cada eixo vale a última.
+  direcao() {
+    let dx = 0;
+    let dy = 0;
+    for (const [a, b] of this.teclas.values()) { dx = a || dx; dy = b || dy; }
+    return dx || dy ? [dx, dy] : null;
   }
 
   // Móvel com uso (TV, guarda-roupa, mural) ou porta trancada por perto.
@@ -555,42 +601,55 @@ class Mundo {
     let melhor = null;
     for (const i of this.planta.itens) {
       const m = Casa.MOVEIS[i.t];
-      if (!m.uso || Casa.zonaEm(this.planta, Math.floor(i.x), i.y) !== z) continue;
+      if (!m.uso || i.t === 'telao' || Casa.zonaEm(this.planta, Math.floor(i.x), i.y) !== z) continue; // o telão só exibe: quem escolhe é o totem
       const b = Casa.base(i.t, i.g);
       const dx = Math.max(i.x - p.x, 0, p.x - (i.x + b.w - 1));
       const dy = Math.max(i.y - p.y, 0, p.y - (i.y + Math.max(1, b.h) - 1));
       const dist = Math.hypot(dx, dy);
       if (dist <= 1.5 && (!melhor || dist < melhor.dist)) melhor = { uso: m.uso, item: i, dist, x: i.x + b.w / 2, y: i.y - 1.2 };
-      if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.costas ? 2.75 : 8.95, minha: i.dono === this.eu }); // sem cobrir o rosto de quem joga
     }
-    // No celular não dá para transmitir: a mesa gamer só abre a personalização, para o dono.
-    if (!podeTransmitir() && melhor?.uso === 'tela') return melhor.minha ? { ...melhor, uso: 'mesa', minha: false } : null;
+    // Transmitir dá para fazer de qualquer lugar, pela barra: a mesa gamer só serve para o dono personalizar.
+    if (melhor?.uso === 'tela') return melhor.item.dono === this.eu ? { ...melhor, uso: 'mesa', x: melhor.item.x + 0.5, y: melhor.item.costas ? 2.75 : 8.95 } : null;
     return melhor;
   }
 
   // ── Entrada ────────────────────────────────────────────────────────────────
 
   ouvirEntrada() {
-    const DIR = { ArrowDown: 0, KeyS: 0, ArrowLeft: 1, KeyA: 1, ArrowUp: 2, KeyW: 2, ArrowRight: 3, KeyD: 3 };
+    const DIR = {
+      ArrowDown: [0, 1], KeyS: [0, 1], Numpad2: [0, 1], ArrowLeft: [-1, 0], KeyA: [-1, 0], Numpad4: [-1, 0],
+      ArrowUp: [0, -1], KeyW: [0, -1], Numpad8: [0, -1], ArrowRight: [1, 0], KeyD: [1, 0], Numpad6: [1, 0],
+      Numpad7: [-1, -1], Numpad9: [1, -1], Numpad1: [-1, 1], Numpad3: [1, 1],
+    };
     const digitando = () => document.activeElement?.matches('input, textarea, select') || document.querySelector('.modal:not([hidden])');
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.correndo = true;
-      if (digitando() || (e.ctrlKey && !(this.edicao && e.code === 'KeyD')) || e.altKey || e.metaKey) return;
+      const v = DIR[e.code];
+      const virando = v && e.ctrlKey && !this.edicao; // Ctrl + direção: vira sem andar
+      if (digitando() || (e.ctrlKey && !virando && !(this.edicao && e.code === 'KeyD')) || e.altKey || e.metaKey) return;
       if (document.fullscreenElement && e.code !== 'KeyM') return; // vendo em tela cheia: o boneco fica parado
+      if (virando) { e.preventDefault(); this.pararDeAndar(); this.virar(ladoDe(...v)); return; }
       if (e.ctrlKey) { if (!e.repeat) this.cbs.aoTecla?.(e); return; }
-      if (e.code in DIR && this.edicao && this.cbs.aoSeta?.(DIR[e.code])) { e.preventDefault(); return; }
-      if (e.code in DIR) {
-        this.teclas.delete(DIR[e.code]);
-        this.teclas.add(DIR[e.code]);
-        this.rota = [];
+      if (v && this.edicao && this.cbs.aoSeta?.(ladoDe(...v))) { e.preventDefault(); return; }
+      if (v) {
         e.preventDefault();
+        if (e.repeat) return; // segurando: já está em this.teclas, a não ser que o Ctrl tenha parado o boneco
+        this.teclas.delete(e.code);
+        this.teclas.set(e.code, v);
+        this.naoUsada = true;
+        this.teclaEm = performance.now();
+        this.toque = null;
+        this.rota = [];
       } else if (!e.repeat) this.cbs.aoTecla?.(e);
     });
     window.addEventListener('keyup', (e) => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.correndo = false;
-      if (e.code in DIR) this.teclas.delete(DIR[e.code]);
+      if (!this.teclas.has(e.code)) return;
+      if (this.naoUsada) { this.toque = this.direcao(); this.naoUsada = false; }
+      this.teclas.delete(e.code);
+      this.teclaEm = performance.now();
     });
-    window.addEventListener('blur', () => { this.teclas.clear(); this.correndo = false; });
+    window.addEventListener('blur', () => { this.teclas.clear(); this.toque = null; this.correndo = false; });
     window.addEventListener('focusin', () => { if (digitando()) this.teclas.clear(); });
 
     this.cv.addEventListener('mousemove', (e) => { this.mouse = this.ladrilho(e); });
@@ -599,6 +658,14 @@ class Mundo {
       document.activeElement?.blur?.();
       const t = this.ladrilho(e);
       if (!t) return;
+      if (e.button === 0 && e.ctrlKey && !this.edicao) { // Ctrl + clique: vira para lá sem andar
+        const p = this.pessoas.get(this.eu);
+        if (!p) return;
+        const dx = t.fx - p.px - 0.5;
+        const dy = t.fy - p.py - 0.5;
+        this.pararDeAndar();
+        return this.virar(Math.abs(dx) > Math.abs(dy) ? ladoDe(dx, 0) : ladoDe(0, dy));
+      }
       const pessoa = this.pessoaEm(t);
       if (e.button === 0 && this.edicao) return this.cbs.aoDecorar?.(t, e);
       if (e.button === 0 && !pessoa) return this.irAte(t.x, t.y);
@@ -750,11 +817,11 @@ class Mundo {
       let resto = dt * vel;
       while (resto > 0) {
         if (p.px === p.x && p.py === p.y && !(souEu ? this.proximoPasso(p) : this.proximoDaFila(p))) break;
-        const falta = Math.abs(p.x - p.px) + Math.abs(p.y - p.py);
+        const falta = Math.hypot(p.x - p.px, p.y - p.py); // na diagonal o passo é mais comprido: mesma velocidade
         if (falta > 2.5) { p.px = p.x; p.py = p.y; break; } // salto grande: aparece direto
         const anda = Math.min(resto, falta);
-        p.px += Math.sign(p.x - p.px) * Math.min(anda, Math.abs(p.x - p.px));
-        p.py += Math.sign(p.y - p.py) * Math.min(anda, Math.abs(p.y - p.py));
+        p.px += ((p.x - p.px) * anda) / falta;
+        p.py += ((p.y - p.py) * anda) / falta;
         if (Math.abs(p.x - p.px) + Math.abs(p.y - p.py) < 1e-6) { p.px = p.x; p.py = p.y; }
         p.fase += anda;
         resto -= anda;
@@ -820,26 +887,28 @@ class Mundo {
   }
 
   proximoPasso(p) {
-    if (!this.ativo) return false;
-    const DX = [0, -1, 0, 1];
-    const DY = [1, 0, -1, 0];
-    let d = [...this.teclas].pop();
-    if (d == null && this.rota.length) {
-      const a = this.rota[0];
-      d = [0, 1, 2, 3].find((k) => p.x + DX[k] === a.x && p.y + DY[k] === a.y);
-      if (d == null) { this.rota = []; return false; }
-      this.rota.shift();
+    if (!this.ativo) { this.toque = null; return false; }
+    const teclas = this.toque || this.direcao();
+    let v = teclas;
+    if (v && !this.toque && !(v[0] && v[1]) && performance.now() - this.teclaEm < 40) return false; // a outra tecla da diagonal pode estar chegando (ou saindo)
+    if (!v && this.rota.length) {
+      const a = this.rota.shift();
+      v = [a.x - p.x, a.y - p.y];
+      if (Math.max(Math.abs(v[0]), Math.abs(v[1])) !== 1) { this.rota = []; return false; }
     }
-    if (d == null) return false;
-    const x = p.x + DX[d];
-    const y = p.y + DY[d];
-    if (!this.possoPisar(x, y)) {
-      p.d = d;
+    if (!v) return false;
+    this.toque = null;
+    this.naoUsada = false;
+    // Diagonal tapada: com as teclas, escorrega pelo lado que estiver livre.
+    const tentativas = teclas && v[0] && v[1] ? [v, [v[0], 0], [0, v[1]]] : [v];
+    const passo = tentativas.find(([dx, dy]) => this.possoPisar(p.x + dx, p.y + dy));
+    if (!passo) {
       this.rota = [];
+      this.virar(ladoDe(...v));
       return false;
     }
-    Object.assign(p, { x, y, d });
-    this.cbs.aoPasso?.(x, y, d);
+    Object.assign(p, { x: p.x + passo[0], y: p.y + passo[1], d: ladoDe(...passo) });
+    this.cbs.aoPasso?.(p.x, p.y, p.d);
     return true;
   }
 
@@ -918,6 +987,7 @@ class Mundo {
     // Itens chatos e de parede entram direto; o resto é ordenado por profundidade.
     this.objetos = [];
     this.objetosDaEdicao = [];
+    this.avisos = []; // lugares interativos: { zona, uso, i, x, y } em pixels do mapa, com a ponta da seta em (x, y)
     this.desvio = new Map(); // "x,y" -> quanto o assento andou para encostar na parede
     for (const i of p.itens) {
       const m = Casa.MOVEIS[i.t];
@@ -933,6 +1003,10 @@ class Mundo {
       }
       const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox + lado, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, Math.floor(i.x), i.y) };
       if (this.edicao && o.zona === this.edicao.z) this.objetosDaEdicao.push(Object.assign(o, { prof: m.onde === 'tapete' ? -1 : m.onde === 'parede' ? 0 : (i.y + Casa.base(i.t, i.g).h) * T }));
+      if (m.uso && i.t !== 'telao') { // o meio é o do móvel: o desenho tem a sombra de um lado só
+        const base = Casa.base(i.t, i.g);
+        this.avisos.push({ zona: o.zona, uso: m.uso, i, x: (i.x + base.w / 2) * T + lado, y: o.y - 2, pe: i.y + Math.max(1, base.h) - 1 + (m.onde === 'parede' ? 1 : 0), area: [o.x, o.y, sp.w, sp.h] });
+      }
       if (m.onde === 'tapete') { g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, o.x, o.y, sp.w, sp.h); continue; }
       const b = Casa.base(i.t, i.g);
       // Assento de frente fica atrás de quem senta; de costas, na frente.
@@ -1173,7 +1247,15 @@ class Mundo {
       linha(c.sub, 6.5, 500, '#c9bcd8', tx, y + h * 0.78, w - pw - 22);
     } else {
       g.textAlign = 'center';
-      linha(c.titulo, 11, 700, '#fff8ea', x + w / 2, y + h * 0.4, w - 12);
+      linha(c.titulo, 11, 700, '#fff8ea', x + w / 2 + (c.play ? 9 : 0), y + h * 0.4, w - 12);
+      if (c.play) { // a marca do Stremio: losango roxo com o play
+        const cx = x + w / 2 - 23;
+        const cy = y + h * 0.4;
+        g.fillStyle = '#7b5bf5';
+        for (let n = -6; n <= 6; n++) g.fillRect(Math.round(cx - (6 - Math.abs(n))), Math.round(cy + n), (6 - Math.abs(n)) * 2 + 1, 1);
+        g.fillStyle = '#fff';
+        for (let n = -3; n <= 3; n++) g.fillRect(Math.round(cx - 1), Math.round(cy + n), 4 - Math.abs(n), 1);
+      }
       linha(c.sub, 6.5, 500, '#c9bcd8', x + w / 2, y + h * 0.7, w - 12);
     }
     g.restore();
@@ -1306,6 +1388,9 @@ class Mundo {
       g.fillStyle = '#fff';
     }
 
+    const uso = !this.edicao && this.usoPerto();
+    this.desenharAvisos(g, tela, dpr, agora, uso, pilula);
+
     const ordem = [...this.pessoas.values()].sort((a, b) => a.py - b.py);
     for (const p of ordem) {
       if (this.escondida(p)) continue;
@@ -1353,15 +1438,53 @@ class Mundo {
       }
     }
 
-    const uso = !this.edicao && this.usoPerto();
     this.uso = uso || null;
     if (uso) {
-      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : { tv: 'TV do cômodo', avatar: 'Trocar de roupa', chat: 'Ler o mural', bater: 'Bater na porta', tela: 'Transmitir minha tela', mesa: 'Personalizar minha mesa', geladeira: 'Pegar algo', bar: 'Pedir no balcão', jukebox: 'Jukebox', sinuca: 'Jogar sinuca', violao: 'Tocar violão', filme: 'Escolher o filme' }[uso.uso];
+      const rotulo = uso.uso === 'sinuca' && this.cbs.sinucaOcupada?.() ? 'Assistir à sinuca' : ROTULOS[uso.uso];
       uso.rotulo = rotulo;
       if (noCelular()) return; // vira botão na tela
-      const [x, y] = tela(uso.x * 32, uso.y * 32 - 8);
-      if (uso.minha) pilula('C  ·  Personalizar', x, y + (uso.item.costas ? -22 : 22) * dpr, { fundo: '#5865f2', px: 12, peso: 700 });
+      const [x, y] = uso.letreiro || tela(uso.x * 32, uso.y * 32 - 8);
       pilula(`E  ·  ${rotulo}`, x, y, { fundo: '#5865f2', px: 12, peso: 700 });
+    }
+  }
+
+  // Setinha no meio, acima de tudo que é interativo no cômodo; perto (ou com o mouse em cima), o
+  // letreiro do que faz. No que está ao alcance, o letreiro é o botão E, no mesmo lugar.
+  desenharAvisos(g, tela, dpr, agora, uso, pilula) {
+    const eu = this.pessoas.get(this.eu);
+    if (!eu || !this.ativo || this.edicao) return;
+    const z = this.zonaDe(this.eu);
+    const lista = this.avisos.filter((a) => a.zona === z);
+    if (z === 'corredor') {
+      for (const c of this.planta.comodos) {
+        if (!c.trancado || c.dono === this.eu || this.liberado === c.id) continue;
+        lista.push({ uso: 'bater', comodo: c, x: (c.porta.x + c.porta.w / 2) * 32, y: c.y < 10 ? c.porta.y * 32 - 8 : (c.porta.y + 1) * 32 - 18 });
+      }
+    }
+    const [mx, my] = this.mouse ? [this.mouse.fx * 32, this.mouse.fy * 32] : [-1e4, -1e4];
+    const px = Math.max(2, Math.round(dpr * 2));
+    for (const a of lista) {
+      a.longe = Math.hypot(a.x / 32 - eu.px - 0.5, (a.pe ?? a.y / 32) - eu.py); // do pé do móvel, não do topo do desenho
+      const [ax, ay, aw, ah] = a.area || [a.x - 16, a.y - 12, 32, 32];
+      a.apontado = mx >= ax && mx <= ax + aw && my >= ay && my <= ay + ah;
+      a.aqui = !!uso && (uso.item ? a.i === uso.item : uso.comodo === a.comodo);
+    }
+    // Um letreiro por tipo de coisa, no lugar mais perto.
+    const perto = new Set(lista.filter((a) => a.longe < 4.5 && a.uso !== uso?.uso).sort((a, b) => a.longe - b.longe)
+      .filter((a, n, l) => l.findIndex((o) => o.uso === a.uso) === n).slice(0, 3));
+    const s = seta();
+    const w = s.width * px;
+    const h = s.height * px;
+    for (const a of lista) {
+      const pulo = [0, 1, 2, 1][Math.floor(agora / 260 + a.x) % 4] * px;
+      let [x, y] = tela(a.x, a.y);
+      // O topo do móvel passou da tela, mas ele ainda aparece: a seta desce para dentro dela.
+      if (a.area && tela(0, a.area[1] + a.area[3])[1] > 70 * dpr) y = Math.max(y, h + 2 * px + (a.aqui || perto.has(a) || a.apontado ? 22 : 1) * dpr);
+      g.imageSmoothingEnabled = false;
+      g.drawImage(s, Math.round(x - w / 2), Math.round(y - h - pulo), w, h);
+      const ly = y - h - 2 * px - 11 * dpr;
+      if (a.aqui) uso.letreiro = [x, ly];
+      else if (perto.has(a) || a.apontado) pilula(ROTULOS[a.uso], x, ly, { fundo: 'rgba(18,18,20,.88)', cor: '#ffe08a', px: 11, peso: 700 });
     }
   }
 

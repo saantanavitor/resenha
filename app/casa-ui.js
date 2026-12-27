@@ -270,8 +270,9 @@ function renderUsuario() {
   marcar($('btnTransmitir'), 'ligado', rtc.tela);
   $('btnTransmitir').title = rtc.tela ? 'Parar transmissão' : pode ? 'Transmitir tela para quem está no cômodo' : 'Sem permissão para transmitir';
   marcar($('btnTv'), 'ligado', conexao.tvs.has(zonaAtual));
-  $('btnTv').disabled = !temTvAqui();
-  $('btnTv').title = temTvAqui() ? '' : 'Este cômodo não tem TV';
+  const soTotem = zonaAtual === 'cinema' && !tvDaqui(); // o que passa no telão se escolhe no totem
+  $('btnTv').disabled = !temTvAqui() || soTotem;
+  $('btnTv').title = soTotem ? 'No cinema, o filme se escolhe no totem' : temTvAqui() ? '' : 'Este cômodo não tem TV';
 }
 
 $('btnExpandir').onclick = () => {
@@ -315,10 +316,10 @@ function aoTecla(e) {
   if (e.code === 'KeyM') return $('btnMudo').click();
   if (e.code === 'KeyN') return alternarMapa();
   if (e.code === 'KeyQ') return darGole();
-  if (e.code === 'KeyC' && mundo.uso?.minha && !decoracao) { e.preventDefault(); return abrirMesa(); }
+  if (e.code === 'KeyC' && mundo.uso?.uso === 'mesa' && !decoracao) { e.preventDefault(); return abrirMesa(); }
   // preventDefault: sem ele a letra "e" cai no campo de texto que a ação acabou de focar.
   if (e.code === 'KeyE') { e.preventDefault(); return usar(); }
-  if (/^(Digit|Numpad)[1-8]$/.test(e.code)) reagir(Number(e.code.slice(-1)) - 1);
+  if (/^Digit[1-8]$/.test(e.code)) reagir(Number(e.code.slice(-1)) - 1); // o teclado numérico anda
 }
 
 function usar() {
@@ -334,7 +335,6 @@ function usar() {
   if (u.uso === 'sinuca') abrirSinuca();
   if (u.uso === 'violao') abrirViolao();
   if (u.uso === 'mesa') abrirMesa();
-  if (u.uso === 'tela') $('btnTransmitir').click();
   if (u.uso === 'chat') abrirLateral('chat', true);
   if (u.uso === 'bater') {
     c.enviar({ type: 'quarto-bater', quarto: u.comodo.n });
