@@ -66,6 +66,23 @@ const Pixel = (() => {
     folhaItens = true;
   }
 
+  // Troca o letreiro da sala de jogos: a placa com o nome da casa entra no fim da folha de móveis.
+  let nomeNaPlaca = null;
+  let alturaItens = 0;
+  function letreiro(nome) {
+    if (nome === nomeNaPlaca) return;
+    nomeNaPlaca = nome;
+    alturaItens ||= dadosItens.height;
+    const { w, h, px } = Letreiro.criar(nome);
+    const W = dadosItens.width;
+    const d = new Uint8ClampedArray(W * (alturaItens + h) * 4);
+    d.set(dadosItens.data.subarray(0, W * alturaItens * 4));
+    for (let y = 0; y < h; y++) d.set(px.subarray(y * w * 4, (y + 1) * w * 4), (alturaItens + y) * W * 4);
+    dadosItens = new ImageData(d, W, alturaItens + h);
+    Object.assign(S.itens.neon, { x: 0, y: alturaItens, w, h, ox: 0, oy: -64 });
+    tingidas.clear();
+  }
+
   // Pixels com azul = 1 são "chaves": vermelho diz qual cor trocar e verde diz o tom.
   function trocar(px, cores) {
     const rampas = S.chaves.map((k) => (cores[k] ? rampa(cores[k]) : null));
@@ -277,7 +294,7 @@ const Pixel = (() => {
     return { s: S.itens[`pet_${Casa.AVATAR.pet[tipo]}${passo}_${d}`], f: folha(cor) };
   }
 
-  return { pet, mesa, jogo, peca, iniciar, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
+  return { pet, mesa, jogo, peca, iniciar, letreiro, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
 })();
 
 const EMOTES = ['👋', '😂', '❤️', '👍', '🔥', '🍺', '💤', '🎉'];

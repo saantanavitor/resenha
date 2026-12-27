@@ -87,7 +87,7 @@ globalThis.Casa = (() => {
     katana: { nome: 'Katanas', w: 2, h: 0, onde: 'parede', tinta: 1, q: 1 },
     escudo: { nome: 'Escudo do time', w: 1, h: 0, onde: 'parede', tinta: 1, q: 1 },
     // Só nas áreas comuns
-    neon: { nome: 'Neon Resenha', w: 4, h: 0, onde: 'parede' },
+    neon: { nome: 'Letreiro da casa', w: 4, h: 0, onde: 'parede' },
     mural: { w: 2, h: 0, onde: 'parede', uso: 'chat' },
     armario_par: { w: 2, h: 0, onde: 'parede' },
     telao: { w: 7, h: 0, onde: 'parede', uso: 'tv' },
