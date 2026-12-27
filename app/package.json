@@ -1,7 +1,7 @@
 {
   "name": "resenha",
   "productName": "Resenha",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "description": "Voz, chat e transmissão de tela para você e seus amigos.",
   "main": "main.js",
   "private": true,
@@ -34,6 +34,10 @@
       {
         "from": "native/bin/audio-app.exe",
         "to": "audio-app.exe"
+      },
+      {
+        "from": "build/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "win": {

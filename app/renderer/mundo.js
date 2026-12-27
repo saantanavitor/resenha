@@ -121,12 +121,21 @@ const Pixel = (() => {
     }
   }
 
+  // Dormindo: de cada olho sobra só a linha de baixo, e o resto vira pele.
+  function fecharOlhos({ data: px, width: W }) {
+    const olho = 10 + S.chaves.indexOf('k_olho');
+    const eh = (i) => px[i + 3] && px[i + 2] === 1 && px[i] === olho;
+    for (let i = 0; i < px.length - W * 4; i += 4) {
+      if (eh(i) && eh(i + W * 4)) { px[i] = 10 + S.chaves.indexOf('k_pele'); px[i + 1] = 30; }
+    }
+  }
+
   // Folha de uma pessoa: 4 direções x 5 poses, já com cabelo, acessório, cores e contorno.
   // Cache com limite (LRU): o editor de visual gera uma variante por opção a cada clique
   // (renderer/casa-ui.js, renderVisual), então sem limite isso cresce sem parar.
   const LIMITE_AVATARES = 200;
-  function pessoa(av) {
-    const chave = JSON.stringify(av);
+  function pessoa(av, dormindo = false) {
+    const chave = JSON.stringify(av) + (dormindo ? 'z' : '');
     if (avatares.has(chave)) {
       const t = avatares.get(chave);
       avatares.delete(chave);
@@ -155,6 +164,7 @@ const Pixel = (() => {
         else for (let k = 0; k < 4; k++) d.data[i + k] = dadosGente.data[o + k];
       }
     }
+    if (dormindo) fecharOlhos(d);
     trocar(d.data, {
       k_pele: A.pele[av.pele], k_cabelo: A.corCabelo[av.corCabelo], k_blusa: A.blusa[av.blusa], k_calca: A.calca[av.calca],
       k_sapato: A.sapato[av.sapato], k_extra: A.extra[av.extra], k_olho: '#2a2030', k_boca: '#e58a78',
@@ -354,7 +364,7 @@ class Mundo {
     this.ultimo = performance.now();
     const quadro = (t) => {
       this.raf = requestAnimationFrame(quadro);
-      if (document.hidden) return;
+      if (document.hidden || this.oculto) return;
       this.atualizar(Math.min(0.1, (t - this.ultimo) / 1000));
       this.ultimo = t;
       this.desenhar(t);
@@ -362,7 +372,7 @@ class Mundo {
     this.raf = requestAnimationFrame(quadro);
     // Com a janela escondida não há quadros, mas os passos dos outros precisam continuar valendo.
     setInterval(() => {
-      if (!document.hidden) return;
+      if (!document.hidden && !this.oculto) return;
       for (const p of this.pessoas.values()) this.assentar(p);
       this.ultimo = performance.now();
     }, 1000);
@@ -409,9 +419,9 @@ class Mundo {
         p = { id: m.id, x: m.casa.x, y: m.casa.y, d: m.casa.d || 0, px: m.casa.x, py: m.casa.y, fila: [], fase: 0 };
         this.pessoas.set(m.id, p);
       }
-      Object.assign(p, { nome: m.nome, cor: m.cor, mudo: m.mudo, surdo: m.surdo, stream: m.stream, mao: m.mao || null });
+      Object.assign(p, { nome: m.nome, cor: m.cor, mudo: m.mudo, surdo: m.surdo, stream: m.stream, mao: m.mao || null, status: m.status || null });
       p.bicho = m.avatar?.pet ? { tipo: m.avatar.pet, cor: m.avatar.corPet } : null;
-      p.folha = Pixel.pessoa(m.avatar);
+      p.folha = Pixel.pessoa(m.avatar, m.status === 'ausente');
     }
   }
 
@@ -565,8 +575,9 @@ class Mundo {
     const digitando = () => document.activeElement?.matches('input, textarea, select') || document.querySelector('.modal:not([hidden])');
     window.addEventListener('keydown', (e) => {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.correndo = true;
-      if (digitando() || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (digitando() || (e.ctrlKey && !(this.edicao && e.code === 'KeyD')) || e.altKey || e.metaKey) return;
       if (document.fullscreenElement && e.code !== 'KeyM') return; // vendo em tela cheia: o boneco fica parado
+      if (e.ctrlKey) { if (!e.repeat) this.cbs.aoTecla?.(e); return; }
       if (e.code in DIR && this.edicao && this.cbs.aoSeta?.(DIR[e.code])) { e.preventDefault(); return; }
       if (e.code in DIR) {
         this.teclas.delete(DIR[e.code]);
@@ -1087,6 +1098,7 @@ class Mundo {
     if (assento != null && assento !== false) { pose = 3; d = assento; y -= 8; }
     else if (!parado) pose = [1, 0, 2, 0][Math.floor(p.fase * 2.4) % 4];
     else if (p.emote && p.emote.e === 0 && agora - p.emote.t < 2200) { pose = Math.floor(agora / 180) % 2 ? 4 : 0; d = 0; }
+    else if (p.status === 'ausente') d = 0; // dorme de frente, para dar para ver
     const corta = agua ? 12 : 0;
     // O que está na mão: sobe até a boca a cada gole. De costas, o corpo esconde.
     const bebendo = p.bebeu && agora - p.bebeu.t < 500;
@@ -1300,12 +1312,28 @@ class Mundo {
       const [x, y0] = tela(p.px * 32 + 16 + (p.desvio || 0), p.topo ?? p.py * 32);
       let y = y0 - 9 * dpr;
       const fala = this.cbs.falando?.(p.id);
-      const lh = pilula(p.nome + (this.alcoolDe(p) > 3 ? ' 🥴' : '') + (p.surdo ? ' 🎧' : ''), x, y, {
+      const lh = pilula(p.nome + (this.alcoolDe(p) > 3 ? ' 🥴' : '') + (p.surdo ? ' 🎧' : '') + (p.status === 'ocupado' ? ' ⛔' : ''), x, y, {
         fundo: fala ? '#2f7d4a' : p.id === this.eu ? 'rgba(88,101,242,.92)' : 'rgba(18,18,20,.78)',
         sinal: fala ? '#b6ffc9' : p.mudo || p.surdo ? '#ff6b5e' : null,
       });
       y -= lh + 3 * dpr;
       if (p.stream) { y -= pilula('AO VIVO', x, y, { fundo: '#e03238', px: 9.5, peso: 800 }) + 3 * dpr; }
+      if (p.status === 'ausente') { // dormindo: três letras z sobem uma atrás da outra
+        const [zx0, zy0] = tela(p.px * 32 + 16 + (p.desvio || 0) + 15, (p.topo ?? p.py * 32) + 18);
+        for (let n = 0; n < 3; n++) {
+          const t = (agora / 3000 + n / 3) % 1;
+          g.globalAlpha = Math.min(1, 4 * t, 3 * (1 - t));
+          fonte(10 + 7 * t, 800);
+          g.fillStyle = '#cfd8ff';
+          g.strokeStyle = 'rgba(18,18,30,.75)';
+          g.lineWidth = 3 * dpr;
+          const zx = zx0 + (6 + 20 * t + Math.sin(t * 7) * 2) * dpr;
+          const zy = zy0 - 24 * t * dpr;
+          g.strokeText('z', zx, zy);
+          g.fillText('z', zx, zy);
+        }
+        g.globalAlpha = 1;
+      }
       if (p.nota && agora - p.nota < 900) { // tocando violão
         const t = (agora - p.nota) / 900;
         g.globalAlpha = 1 - t;

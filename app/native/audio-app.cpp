@@ -3,6 +3,7 @@
 //
 // Uso:   audio-app.exe --hwnd <janela>     ou     audio-app.exe --pid <processo>
 //        audio-app.exe --fora discord.exe --fora resenha.exe    (todos os apps menos esses)
+//        audio-app.exe --tecla <codigo>    (apertar para falar: "1" desceu, "0" subiu, em texto)
 //        audio-app.exe --lista    (apps com som aberto: "caminho<TAB>descricao" em UTF-8)
 // Saída: PCM 16-bit, estéreo, 48 kHz, intercalado, em stdout (binário).
 //        Em stderr escreve "ok" quando a captura começa, ou "erro: ..." e sai.
@@ -420,6 +421,23 @@ static int capturarVarios(const std::set<std::wstring>& fora) {
   }
 }
 
+// Apertar para falar: escreve "1" quando a tecla desce e "0" quando sobe. Só lê o estado dessa
+// tecla, sem interceptar nada. Termina quando quem o abriu fecha o stdin.
+static int vigiarTecla(int vk) {
+  HANDLE entrada = GetStdHandle(STD_INPUT_HANDLE);
+  bool antes = false;
+  for (unsigned volta = 0;; volta++) {
+    const bool agora = (GetAsyncKeyState(vk) & 0x8000) != 0;
+    if (volta == 0 || agora != antes) {
+      puts(agora ? "1" : "0");
+      if (fflush(stdout) != 0) return 0;
+      antes = agora;
+    }
+    if (volta % 64 == 0 && !PeekNamedPipe(entrada, nullptr, 0, nullptr, nullptr, nullptr)) return 0;
+    Sleep(8);
+  }
+}
+
 int wmain(int argc, wchar_t** argv) {
   DWORD pid = 0;
   bool lista = false;
@@ -428,6 +446,10 @@ int wmain(int argc, wchar_t** argv) {
     if (wcscmp(argv[i], L"--lista") == 0) lista = true;
     if (i + 1 >= argc) break;
     if (wcscmp(argv[i], L"--fora") == 0) fora.insert(minusculas(argv[i + 1]));
+    if (wcscmp(argv[i], L"--tecla") == 0) {
+      const int vk = _wtoi(argv[i + 1]);
+      return vk > 2 && vk < 255 ? vigiarTecla(vk) : 1;
+    }
     if (wcscmp(argv[i], L"--pid") == 0) pid = wcstoul(argv[i + 1], nullptr, 10);
     if (wcscmp(argv[i], L"--hwnd") == 0) {
       HWND janela = reinterpret_cast<HWND>(static_cast<INT_PTR>(_wcstoui64(argv[i + 1], nullptr, 10)));

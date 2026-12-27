@@ -31,6 +31,25 @@ contextBridge.exposeInMainWorld('resenha', {
     voltar: () => ipcRenderer.send('tmdb-voltar'),
     aoMudar: (cb) => ipcRenderer.on('tmdb-mudou', (_e, dados) => cb(dados)),
   },
+  // Site do cinema
+  site: {
+    abrir: (area) => ipcRenderer.send('site-abrir', area),
+    mover: (area) => ipcRenderer.send('site-mover', area),
+    esconder: () => ipcRenderer.send('site-esconder'),
+    fechar: () => ipcRenderer.send('site-fechar'),
+    aoMudar: (cb) => ipcRenderer.on('site-mudou', (_e, dados) => cb(dados)),
+  },
+  // Apertar para falar: true se o Windows vai avisar a tecla mesmo com o Resenha atrás
+  vigiarTecla: (vk) => ipcRenderer.invoke('tecla-vigiar', vk),
+  aoTecla: (cb) => ipcRenderer.on('tecla', (_e, apertada) => cb(apertada)),
+  // Janela, ícone perto do relógio e início com o Windows
+  janela: {
+    opcoes: (novas) => ipcRenderer.invoke('janela-opcoes', novas),
+    estado: (e) => ipcRenderer.send('estado', e),
+    aoVisivel: (cb) => ipcRenderer.on('visivel', (_e, v) => cb(v)),
+    aoMudo: (cb) => ipcRenderer.on('bandeja-mudo', () => cb()),
+  },
+  tempoParado: () => ipcRenderer.invoke('tempo-parado'),
   // Atualização automática
   aoAtualizar: (cb) => ipcRenderer.on('atualizacao-pronta', (_e, versao) => cb(versao)),
   instalarAtualizacao: () => ipcRenderer.send('instalar-atualizacao'),

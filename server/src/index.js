@@ -747,6 +747,13 @@ export class Grupo extends DurableObject {
         att.surdo = !!msg.surdo;
         break;
 
+      case 'status': { // ausente (dormindo) ou ocupado; nulo = disponível
+        const s = ['ausente', 'ocupado'].includes(msg.s) ? msg.s : null;
+        if (s === (att.status || null)) return;
+        att.status = s;
+        break;
+      }
+
       case 'stream':
         if (!att.voz) return;
         if (msg.ativo && !pode(P.TRANSMITIR)) return negar('Você não tem permissão para transmitir.');
@@ -1221,9 +1228,9 @@ export class Grupo extends DurableObject {
 
   estadoDe(membroId, ignorar) {
     const ws = this.ctx.getWebSockets(membroId).find((s) => s !== ignorar && s.readyState === WebSocket.OPEN);
-    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null, mao: null };
-    const { voz, mudo, surdo, stream, casa = null, mao = null } = ws.deserializeAttachment();
-    return { online: true, voz, mudo, surdo, stream, casa, mao };
+    if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null, mao: null, status: null };
+    const { voz, mudo, surdo, stream, casa = null, mao = null, status = null } = ws.deserializeAttachment();
+    return { online: true, voz, mudo, surdo, stream, casa, mao, status };
   }
 
   cargosDe(membroId) {

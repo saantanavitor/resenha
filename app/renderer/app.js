@@ -211,6 +211,7 @@ class Conexao {
         this.tvs = new Map(Object.entries(msg.tvs || {}).map(([z, t]) => [z, { ...t, em: performance.now() }]));
         this.mensagens.clear();
         this.fimHistorico.clear();
+        if (meuStatus()) this.enviar({ type: 'status', s: meuStatus() });
         clearInterval(this.ping);
         this.ping = setInterval(() => this.ws?.readyState === WebSocket.OPEN && this.ws.send('ping'), 20000);
         if (this.g.nomeGrupo !== msg.grupo.nome) { this.g.nomeGrupo = msg.grupo.nome; salvarGrupos(); }
@@ -337,7 +338,7 @@ class Conexao {
         if (this === conexaoAtiva()) mundo?.balao(msg.msg.autor, msg.msg.texto);
         if (!vendo && msg.msg.autor !== this.eu) {
           this.naoLidos.add(msg.msg.canal);
-          window.resenha.alertar();
+          if (!ocupado) window.resenha.alertar();
         }
         if (this === conexaoAtiva() && canalAberto[this.g.convite] === msg.msg.canal) adicionarMensagem(msg.msg);
         renderCanais();
@@ -457,6 +458,7 @@ async function entrarCasa(conexao, pos = null) {
   rtc.setSaida(prefs.get('saida', ''));
   rtc.setMudo(mudo);
   rtc.setSurdo(surdo);
+  rtc.setTecla(tecla.ligada, tecla.apertada);
   render();
   try {
     await rtc.entrar('casa', opcoesMic(), { pos, mudo, surdo });
@@ -582,6 +584,7 @@ function render() {
   renderUsuario();
   renderTv();
   renderFala();
+  cuidarDoSite();
 }
 
 function novoCanal(tipo) {
@@ -861,6 +864,133 @@ function aplicarAudio() {
   renderTv();
 }
 $('btnSairVoz').onclick = () => encerrarChamada(true);
+
+// ── Apertar para falar ───────────────────────────────────────────────────────
+// No app de PC, o Windows avisa a tecla mesmo com um jogo na frente (main.js). No navegador,
+// só com a página do Resenha na frente.
+const tecla = { ligada: prefs.get('falaTecla', false), qual: prefs.get('falaTeclaQual', { vk: 86, code: 'KeyV', nome: 'V' }), apertada: false, global: false };
+let timerTecla = null;
+let escolhaTecla = false;
+const botaoDaTecla = (b) => ({ 1: { vk: 4, nome: 'Botão do meio do mouse' }, 3: { vk: 5, nome: 'Botão lateral do mouse (voltar)' }, 4: { vk: 6, nome: 'Botão lateral do mouse (avançar)' } })[b];
+
+function apertarTecla(sim) {
+  // Escrevendo no chat, a letra é do texto, não do microfone.
+  if (sim && tecla.qual.nome.length === 1 && document.hasFocus() && document.activeElement?.matches('input:not([type=range]):not([type=checkbox]), textarea')) return;
+  if (sim && escolhaTecla) return;
+  clearTimeout(timerTecla);
+  const valer = () => {
+    if (tecla.apertada === sim) return;
+    tecla.apertada = sim;
+    chamada?.rtc.setTecla(tecla.ligada, sim);
+  };
+  if (sim) valer();
+  else timerTecla = setTimeout(valer, 250); // não corta o fim da última palavra
+}
+
+async function ligarTecla() {
+  prefs.set('falaTecla', tecla.ligada);
+  prefs.set('falaTeclaQual', tecla.qual);
+  tecla.apertada = false;
+  chamada?.rtc.setTecla(tecla.ligada, false);
+  tecla.global = await window.resenha.vigiarTecla(tecla.ligada ? tecla.qual.vk : 0);
+  renderUsuario();
+}
+window.resenha.aoTecla((v) => { if (v === null) { tecla.global = false; v = false; } apertarTecla(v); });
+
+const ehATecla = (e) => tecla.ligada && !tecla.global && (e.code ? e.code === tecla.qual.code : botaoDaTecla(e.button)?.vk === tecla.qual.vk);
+for (const [ev, sim] of [['keydown', true], ['keyup', false], ['mousedown', true], ['mouseup', false]]) {
+  window.addEventListener(ev, (e) => { if (!e.repeat && ehATecla(e)) apertarTecla(sim); }, true);
+}
+window.addEventListener('blur', () => { if (tecla.ligada && !tecla.global) apertarTecla(false); });
+
+function renderTecla() {
+  $('cfgFala').value = tecla.ligada ? 'tecla' : 'voz';
+  $('cfgTeclaLinha').hidden = !tecla.ligada;
+  $('cfgTecla').textContent = escolhaTecla ? 'Aperte a tecla ou o botão do mouse…' : tecla.qual.nome;
+  marcar($('cfgTecla'), 'ligado', escolhaTecla);
+  $('cfgTeclaDica').textContent = NO_NAVEGADOR ? 'No navegador, só vale com o Resenha na frente. No app de Windows, vale também dentro dos jogos.'
+    : 'Vale em qualquer programa. Se um jogo aberto como administrador não deixar, abra o Resenha como administrador também.';
+}
+function escolhendoTecla(sim) { escolhaTecla = sim; renderTecla(); }
+$('cfgFala').onchange = () => { tecla.ligada = $('cfgFala').value === 'tecla'; escolhendoTecla(false); ligarTecla(); };
+$('cfgTecla').onclick = () => { $('cfgTecla').blur(); setTimeout(() => escolhendoTecla(true)); };
+
+function nomeDaTecla(e) {
+  const lado = e.location === 1 ? ' esquerdo' : e.location === 2 ? ' direito' : '';
+  const nomes = { Control: 'Ctrl' + lado, Shift: 'Shift' + lado, Alt: 'Alt' + lado, AltGraph: 'Alt direito', ' ': 'Espaço', CapsLock: 'Caps Lock', ArrowUp: 'Seta para cima', ArrowDown: 'Seta para baixo', ArrowLeft: 'Seta para a esquerda', ArrowRight: 'Seta para a direita' };
+  if (/^Numpad\d$/.test(e.code)) return `${e.code.slice(-1)} do teclado numérico`;
+  return nomes[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : /^(Dead|Unidentified|Process)$/.test(e.key) ? e.code : e.key);
+}
+window.addEventListener('keydown', (e) => {
+  if (!escolhaTecla) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (e.key === 'Escape') return setTimeout(() => escolhendoTecla(false));
+  // Shift, Ctrl e Alt: o Windows tem um código para cada lado.
+  const lados = { ShiftLeft: 160, ShiftRight: 161, ControlLeft: 162, ControlRight: 163, AltLeft: 164, AltRight: 165 };
+  tecla.qual = { vk: lados[e.code] || e.keyCode, code: e.code, nome: nomeDaTecla(e) };
+  escolhendoTecla(false);
+  ligarTecla();
+}, true);
+window.addEventListener('mousedown', (e) => {
+  const b = escolhaTecla && botaoDaTecla(e.button);
+  if (!b) return;
+  e.preventDefault();
+  tecla.qual = b;
+  escolhendoTecla(false);
+  ligarTecla();
+}, true);
+
+// ── Ausente e ocupado ────────────────────────────────────────────────────────
+const MINUTOS_AUSENTE = 10;
+let ocupado = prefs.get('ocupado', false);
+let ausente = false;
+let ativoEm = performance.now(); // última vez que falei, transmiti ou assisti a algo
+let statusEnviado = null;
+function meuStatus() { return ocupado ? 'ocupado' : ausente ? 'ausente' : null; }
+function enviarStatus() {
+  const s = meuStatus();
+  if (s === statusEnviado) return;
+  statusEnviado = s;
+  for (const c of conexoes.values()) if (c.online) c.enviar({ type: 'status', s });
+}
+function mudarOcupado(v) {
+  ocupado = v;
+  prefs.set('ocupado', v);
+  enviarStatus();
+  toast(v ? 'Você está ocupado. Batidas na porta e mensagens não chamam mais a sua atenção.' : 'Você está disponível.');
+}
+function tempoParado() { return window.resenha.tempoParado(); }
+// Quem está vendo um filme não mexe no mouse, mas não está ausente.
+async function verAusencia() {
+  const rtc = chamada?.rtc;
+  if (rtc && (rtc.tela || rtc.assistindo.size || rtc.falando.has(rtc.eu) || tvDaqui()?.tocando)) ativoEm = performance.now();
+  const seg = Math.min(await tempoParado(), (performance.now() - ativoEm) / 1000);
+  if (seg >= MINUTOS_AUSENTE * 60 === ausente) return;
+  ausente = !ausente;
+  enviarStatus();
+}
+setInterval(verAusencia, 3000);
+
+// ── Janela e ícone perto do relógio ──────────────────────────────────────────
+async function renderJanela(novas) {
+  const o = await window.resenha.janela.opcoes(novas);
+  $('cfgJanela').hidden = !o;
+  if (!o) return;
+  $('cfgBandeja').checked = o.bandeja;
+  $('cfgIniciar').checked = o.iniciar;
+}
+$('cfgBandeja').onchange = () => renderJanela({ bandeja: $('cfgBandeja').checked });
+$('cfgIniciar').onchange = () => renderJanela({ iniciar: $('cfgIniciar').checked });
+window.resenha.janela.aoMudo(() => $('btnMudo').click());
+window.resenha.janela.aoVisivel((v) => { if (window.mundo) mundo.oculto = !v; });
+let estadoJanela = '';
+function avisarJanela() {
+  const e = { emCasa: !!chamada, mudo: mudo || surdo };
+  if (JSON.stringify(e) === estadoJanela) return;
+  estadoJanela = JSON.stringify(e);
+  window.resenha.janela.estado(e);
+}
 
 // Código para compartilhar: o servidor manda o atual (pode ter mudado se o dono trocou).
 function codigoConvite(c) {
@@ -1165,6 +1295,8 @@ $('btnConfig').onclick = async () => {
   $('cfgServidor').value = prefs.get('servidor', '');
   $('cfgServidor').placeholder = config.servidor || '';
   $('cfgSairGrupo').hidden = !conexaoAtiva();
+  renderTecla();
+  renderJanela();
   $('modalConfig').hidden = false;
   iniciarTesteMic();
 };
@@ -1206,6 +1338,7 @@ $('cfgSaida').onchange = () => {
   chamada?.rtc.setSaida($('cfgSaida').value);
 };
 function fecharConfig() {
+  escolhendoTecla(false);
   clearTimeout(timerMic);
   ouvindoMic = false;
   $('cfgOuvir').textContent = '🎧 Ouvir meu microfone';
@@ -1412,10 +1545,10 @@ $('ecSalvar').onclick = () => {
 
 // ── Teclas e foco ────────────────────────────────────────────────────────────
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || escolhaTecla) return;
   fecharMenu();
   if (!$('modalConfig').hidden) fecharConfig();
-  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao', 'modalCinema', 'modalTmdb', 'modalCelular']) $(id).hidden = true;
+  for (const id of ['modalFontes', 'modalGrupoCfg', 'modalCanal', 'modalAvatar', 'modalQuarto', 'modalMesa', 'modalGeladeira', 'modalViolao', 'modalCinema', 'modalTmdb', 'modalSite', 'modalCelular']) $(id).hidden = true;
   fecharSinuca();
   fecharPaineis();
   if (grupos.length) $('modalGrupo').hidden = true;
@@ -1429,7 +1562,7 @@ window.addEventListener('focus', () => {
 // ── Atualização automática ───────────────────────────────────────────────────
 window.resenha.aoAtualizar?.((versao) => {
   $('avisoAtualizacaoTexto').textContent = `Versão ${versao} do Resenha pronta.` +
-    (chamada ? ' Ela instala quando você fechar o app.' : '');
+    (chamada ? ' Ela instala quando você sair do Resenha.' : '');
   $('avisoAtualizacao').hidden = false;
 });
 $('btnAtualizar').onclick = () => {
@@ -1443,6 +1576,7 @@ $('btnAtualizarDepois').onclick = () => ($('avisoAtualizacao').hidden = true);
 window.addEventListener('DOMContentLoaded', async () => {
   config = await window.resenha.config();
   await iniciarCasa();
+  if (tecla.ligada) ligarTecla();
   if (config.perfil) document.title = `Resenha (perfil ${config.perfil})`;
   for (const g of grupos) {
     const c = new Conexao(g);

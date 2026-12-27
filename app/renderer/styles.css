@@ -678,3 +678,20 @@ html.web { --titlebar: 0px; --alt: 100vh; touch-action: manipulation; }
   .cel .sn-caixa .modal-acoes .btn { flex: 1 0 100%; }
   .cel .lateral { left: auto; width: min(460px, 70vw); }
 }
+
+/* Status, tecla para falar e site do cinema */
+.ponto { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; background: var(--texto-3); }
+.ponto.livre { background: #3ba55d; }
+.ponto.ausente { background: #f0b232; }
+.ponto.ocupado { background: #e03238; }
+.com-status { position: relative; display: flex; }
+.com-status .ponto { position: absolute; right: -2px; bottom: 0; margin: 0; box-shadow: 0 0 0 2px var(--bg-1); }
+.menu-item.com-ponto { display: flex; align-items: center; }
+.menu-dica { padding: 4px 8px 6px; max-width: 220px; font-size: 12px; line-height: 1.35; color: var(--texto-3); }
+#cfgTecla { width: 100%; margin-top: 8px; }
+#cfgTeclaLinha .dica { margin: 6px 0 0; }
+#cfgTecla.ligado { box-shadow: 0 0 0 2px var(--acento); }
+.modal .modal-caixa.st-caixa { width: calc(100vw - 32px); height: calc(100vh - 64px); }
+.cn-vez { position: relative; }
+.cn-vez .modal-acoes { flex-wrap: wrap; }
+.cn-x { position: absolute; top: 14px; right: 14px; }

@@ -1,5 +1,5 @@
 // Processo principal do Resenha: janela, seletor de tela e permissões.
-const { app, BrowserWindow, WebContentsView, desktopCapturer, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, WebContentsView, desktopCapturer, ipcMain, nativeImage, powerMonitor, session, shell } = require('electron');
 const { autoUpdater } = require('electron-updater');
 const { spawn, execFile } = require('child_process');
 const fs = require('fs');
@@ -19,7 +19,24 @@ function lerConfig() {
   }
 }
 
+// O que a pessoa escolheu sobre a janela (Configurações).
+const ARQ_OPCOES = () => path.join(app.getPath('userData'), 'janela.json');
+let opcoes = null;
+function lerOpcoes() {
+  if (!opcoes) {
+    opcoes = { bandeja: true, avisou: false, voltarOculto: false };
+    try { Object.assign(opcoes, JSON.parse(fs.readFileSync(ARQ_OPCOES(), 'utf8'))); } catch {}
+  }
+  return opcoes;
+}
+function mudarOpcoes(novas) {
+  Object.assign(lerOpcoes(), novas);
+  try { fs.writeFileSync(ARQ_OPCOES(), JSON.stringify(opcoes)); } catch (e) { console.warn('opções:', e.message); }
+}
+
+const ICONE = app.isPackaged ? path.join(process.resourcesPath, 'icon.ico') : path.join(__dirname, 'build', 'icon.ico');
 let janela = null;
+let saindo = false; // fechar de verdade, e não só esconder
 let fonteEscolhida = null; // { id, audio } para o próximo getDisplayMedia
 
 function criarJanela() {
@@ -30,7 +47,7 @@ function criarJanela() {
     minHeight: 560,
     backgroundColor: '#121214',
     title: perfil ? `Resenha (perfil ${perfil})` : 'Resenha',
-    icon: path.join(__dirname, 'build', 'icon.ico'),
+    icon: ICONE,
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#121214', symbolColor: '#c9cad0', height: 32 },
     show: false,
@@ -44,7 +61,26 @@ function criarJanela() {
     },
   });
 
-  janela.once('ready-to-show', () => janela.show());
+  // Aberto junto com o Windows (ou voltando de uma atualização feita escondido): só o ícone.
+  const oculto = process.argv.includes('--oculto') || lerOpcoes().voltarOculto;
+  if (opcoes.voltarOculto) mudarOpcoes({ voltarOculto: false });
+  if (!oculto) janela.once('ready-to-show', () => janela.show());
+  else janela.webContents.once('did-finish-load', avisarVisivel);
+  for (const ev of ['show', 'hide', 'minimize', 'restore']) janela.on(ev, avisarVisivel);
+  janela.on('show', () => { if (estado.naoLidas) { estado.naoLidas = false; pintarBandeja(); } });
+  // Fechar esconde: a conversa continua e o Resenha fica no ícone perto do relógio.
+  janela.on('close', (e) => {
+    if (saindo || !lerOpcoes().bandeja || !bandeja) return;
+    e.preventDefault();
+    if (janela.isFullScreen()) janela.setFullScreen(false);
+    janela.hide();
+    if (!opcoes.avisou) {
+      mudarOpcoes({ avisou: true });
+      bandeja.displayBalloon({ iconType: 'none', noSound: true, title: 'O Resenha continua aberto', content: 'Se você estiver em casa, a conversa segue. Para fechar de vez, clique com o botão direito neste ícone e escolha Sair.' });
+    }
+    instalarSeEscondido();
+  });
+  for (const ev of ['query-session-end', 'session-end']) janela.on(ev, () => { saindo = true; }); // o Windows está desligando
   janela.loadFile(path.join(__dirname, 'renderer', 'index.html'));
 
   // Links clicados no chat abrem no navegador, nunca dentro do app.
@@ -54,6 +90,73 @@ function criarJanela() {
   });
   janela.webContents.on('will-navigate', (e) => e.preventDefault());
 }
+
+// ── Ícone perto do relógio ──────────────────────────────────────────────────────
+let bandeja = null;
+const estado = { emCasa: false, mudo: false, naoLidas: false };
+const avisarVisivel = () => { if (!janela.isDestroyed()) janela.webContents.send('visivel', janela.isVisible() && !janela.isMinimized()); };
+
+function mostrarJanela() {
+  if (!janela) return;
+  if (janela.isMinimized()) janela.restore();
+  janela.show();
+  janela.focus();
+}
+
+// O ícone do app; com mensagem nova, ganha uma bolinha vermelha.
+function imagemBandeja(marca) {
+  const img = nativeImage.createFromPath(ICONE).resize({ width: 32, height: 32, quality: 'best' });
+  if (!marca) return img;
+  const { width, height } = img.getSize();
+  const px = img.toBitmap();
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const d = Math.hypot(x - width * 0.74, y - height * 0.74) / width;
+      if (d < 0.26) px.set(d < 0.2 ? [66, 63, 242, 255] : [20, 18, 18, 255], (y * width + x) * 4); // BGRA
+    }
+  }
+  return nativeImage.createFromBitmap(px, { width, height });
+}
+
+const LOGIN = () => ({ name: perfil ? `Resenha perfil ${perfil}` : 'Resenha', args: perfil ? ['--oculto', `--perfil=${perfil}`] : ['--oculto'] });
+// enabled: a pessoa também pode ter desligado pelo Gerenciador de Tarefas.
+const abreComWindows = () => app.isPackaged && (app.getLoginItemSettings().launchItems || []).some((i) => i.name === LOGIN().name && i.enabled);
+const mudarAbrirComWindows = (v) => { if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: !!v, ...LOGIN() }); };
+
+function pintarBandeja() {
+  if (!bandeja) return;
+  bandeja.setImage(imagemBandeja(estado.naoLidas));
+  bandeja.setToolTip('Resenha' + (estado.emCasa ? ` · em casa, microfone ${estado.mudo ? 'fechado' : 'aberto'}` : '') + (estado.naoLidas ? ' · mensagem nova' : ''));
+}
+
+function criarBandeja() {
+  try { bandeja = new Tray(imagemBandeja(false)); } catch (e) { return console.warn('bandeja:', e.message); }
+  pintarBandeja();
+  bandeja.on('click', mostrarJanela);
+  bandeja.on('balloon-click', mostrarJanela);
+  bandeja.on('right-click', () => bandeja.popUpContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir o Resenha', click: mostrarJanela },
+    ...(estado.emCasa ? [{ label: estado.mudo ? 'Ativar microfone' : 'Silenciar microfone', click: () => janela.webContents.send('bandeja-mudo') }] : []),
+    { type: 'separator' },
+    { label: 'Abrir junto com o Windows', type: 'checkbox', checked: abreComWindows(), enabled: app.isPackaged, click: (i) => mudarAbrirComWindows(i.checked) },
+    { label: 'Sair', click: () => app.quit() },
+  ])));
+}
+
+ipcMain.on('estado', (_e, novo) => {
+  Object.assign(estado, { emCasa: !!novo?.emCasa, mudo: !!novo?.mudo });
+  pintarBandeja();
+  instalarSeEscondido();
+});
+ipcMain.handle('janela-opcoes', (_e, novas) => {
+  if (typeof novas?.bandeja === 'boolean') mudarOpcoes({ bandeja: novas.bandeja });
+  if (typeof novas?.iniciar === 'boolean') mudarAbrirComWindows(novas.iniciar);
+  return { bandeja: lerOpcoes().bandeja, iniciar: abreComWindows() };
+});
+// Segundos sem mexer no mouse nem no teclado, em qualquer programa.
+ipcMain.handle('tempo-parado', () => powerMonitor.getSystemIdleTime());
+
+app.on('before-quit', () => { saindo = true; });
 
 app.whenReady().then(() => {
   const ses = session.defaultSession;
@@ -70,6 +173,10 @@ app.whenReady().then(() => {
     const escolha = fonteEscolhida;
     fonteEscolhida = null;
     if (!escolha) return callback({});
+    if (escolha.id === 'site') { // só a página do cinema, com o som dela; quem transmite continua ouvindo
+      const quadro = site?.webContents.mainFrame;
+      return callback(quadro ? { video: quadro, audio: quadro, enableLocalEcho: true } : {});
+    }
     const fontes = await desktopCapturer.getSources({ types: ['screen', 'window'] });
     const fonte = fontes.find((f) => f.id === escolha.id);
     if (!fonte) return callback({});
@@ -77,6 +184,7 @@ app.whenReady().then(() => {
     callback(escolha.audio ? { video: fonte, audio: AUDIO_MODO } : { video: fonte });
   });
 
+  criarBandeja();
   criarJanela();
   iniciarAtualizacoes();
 });
@@ -88,6 +196,8 @@ function iniciarAtualizacoes() {
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.on('update-downloaded', (info) => {
+    versaoPronta = true;
+    instalarSeEscondido();
     janela?.webContents.send('atualizacao-pronta', info.version);
   });
   autoUpdater.on('error', (e) => console.warn('atualização:', e?.message));
@@ -96,17 +206,23 @@ function iniciarAtualizacoes() {
   setInterval(verificar, 6 * 60 * 60 * 1000);
 }
 
+// Quem só fecha a janela nunca sai do app. Então, com ela escondida e fora de casa, a versão
+// nova entra sozinha e o Resenha volta escondido.
+let versaoPronta = false;
+function instalarSeEscondido() {
+  if (!versaoPronta || estado.emCasa || !janela || janela.isDestroyed() || janela.isVisible()) return;
+  versaoPronta = false;
+  mudarOpcoes({ voltarOculto: true });
+  autoUpdater.quitAndInstall(true, true);
+}
+
 ipcMain.on('instalar-atualizacao', () => autoUpdater.quitAndInstall(true, true));
 
 // Captura o som do PC sem incluir o próprio Resenha (as vozes dos amigos),
 // senão eles se ouviriam com atraso na transmissão.
 const AUDIO_MODO = 'loopback';
 
-app.on('second-instance', () => {
-  if (!janela) return;
-  if (janela.isMinimized()) janela.restore();
-  janela.focus();
-});
+app.on('second-instance', mostrarJanela);
 
 app.on('window-all-closed', () => app.quit());
 
@@ -220,6 +336,106 @@ ipcMain.on('tmdb-mover', (_e, area) => tmdb?.setBounds(areaTmdb(area)));
 ipcMain.on('tmdb-fechar', fecharTmdb);
 ipcMain.on('tmdb-voltar', () => tmdb?.webContents.navigationHistory.goBack());
 
+// ── Site do cinema ──────────────────────────────────────────────────────────────
+// O Stremio, numa página à parte como a do TMDB. Ele usa o Stremio instalado no PC para carregar
+// os vídeos. O login é feito nele mesmo e
+// fica guardado só neste PC, na sessão própria do site: o Resenha não vê nem guarda a senha.
+const SITE = 'https://web.stremio.com/';
+let site = null;
+let areaSite = null;
+let siteCheio = false;
+const ehSite = (url) => {
+  try {
+    const u = new URL(url);
+    return u.origin === new URL(SITE).origin;
+  } catch {
+    return false;
+  }
+};
+const avisarSite = (dados) => { if (janela && !janela.isDestroyed()) janela.webContents.send('site-mudou', dados); };
+
+function fecharSite() {
+  if (!site) return;
+  const v = site;
+  site = null;
+  if (siteCheio) janela?.setFullScreen(false);
+  siteCheio = false;
+  if (janela && !janela.isDestroyed()) janela.contentView.removeChildView(v);
+  v.webContents.close();
+}
+
+function arrumarSite() {
+  if (!site) return;
+  const [width, height] = janela.getContentSize();
+  site.setBounds(siteCheio ? { x: 0, y: 0, width, height } : areaSite);
+}
+
+let sessaoSite = null;
+ipcMain.on('site-abrir', (_e, area) => {
+  areaSite = areaTmdb(area);
+  if (site) { site.setVisible(true); arrumarSite(); return; }
+  if (!sessaoSite) {
+    sessaoSite = session.fromPartition('persist:cinema');
+    sessaoSite.setPermissionRequestHandler((_wc, p, cb) => cb(p === 'fullscreen'));
+    sessaoSite.setPermissionCheckHandler((_wc, p) => p === 'fullscreen');
+    sessaoSite.on('will-download', (e) => e.preventDefault());
+  }
+  site = new WebContentsView({ webPreferences: { session: sessaoSite, contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: false } });
+  const v = site;
+  const wc = v.webContents;
+  arrumarSite();
+  janela.contentView.addChildView(v);
+  const soSite = (e, url) => { if (!ehSite(url)) e.preventDefault(); };
+  wc.on('will-navigate', soSite);
+  wc.on('will-redirect', (e, url, _mesma, principal) => { if (principal) soSite(e, url); });
+  wc.setWindowOpenHandler(({ url }) => { // extensões e login pelo Facebook abrem no navegador
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  wc.on('enter-html-full-screen', () => { siteCheio = true; arrumarSite(); });
+  wc.on('leave-html-full-screen', () => { siteCheio = false; arrumarSite(); });
+  wc.on('did-finish-load', () => { if (site === v) avisarSite({ pronto: true }); });
+  wc.on('did-fail-load', (_ev, codigo, _d, _u, principal) => {
+    if (principal && codigo !== -3 && site === v) { fecharSite(); avisarSite({ erro: true }); }
+  });
+  wc.on('render-process-gone', () => { if (site === v) { fecharSite(); avisarSite({ erro: true }); } });
+  wc.loadURL(SITE).catch(() => {});
+});
+ipcMain.on('site-mover', (_e, area) => { areaSite = areaTmdb(area); arrumarSite(); });
+ipcMain.on('site-esconder', () => site?.setVisible(false)); // continua tocando e transmitindo
+ipcMain.on('site-fechar', fecharSite);
+
+// ── Apertar para falar ──────────────────────────────────────────────────────────
+// O ajudante avisa quando a tecla escolhida desce e sobe, mesmo com outro programa na frente.
+// Ele olha só essa tecla.
+let vigiaTecla = null;
+function pararTecla() {
+  const p = vigiaTecla;
+  vigiaTecla = null;
+  p?.kill();
+}
+ipcMain.handle('tecla-vigiar', (e, vk) => {
+  pararTecla();
+  if (!Number.isInteger(vk) || vk < 3 || vk > 254 || process.platform !== 'win32' || !fs.existsSync(AJUDANTE_AUDIO)) return false;
+  return new Promise((resolve) => {
+    const proc = spawn(AJUDANTE_AUDIO, ['--tecla', String(vk)], { windowsHide: true });
+    vigiaTecla = proc;
+    proc.stdout.on('data', (d) => {
+      resolve(true); // a primeira linha chega assim que ele começa
+      const ultimo = String(d).trim().slice(-1);
+      if (vigiaTecla === proc && !e.sender.isDestroyed()) e.sender.send('tecla', ultimo === '1');
+    });
+    proc.on('error', () => resolve(false));
+    proc.on('exit', () => {
+      resolve(false);
+      if (vigiaTecla !== proc) return;
+      vigiaTecla = null;
+      if (!e.sender.isDestroyed()) e.sender.send('tecla', null); // caiu: a página passa a olhar a tecla
+    });
+  });
+});
+app.on('will-quit', pararTecla);
+
 // ── Som de um ou vários aplicativos (ajudante nativo, Windows 10 2004+) ───────────
 const AJUDANTE_AUDIO = app.isPackaged
   ? path.join(process.resourcesPath, 'audio-app.exe')
@@ -303,7 +519,9 @@ ipcMain.handle('ler-modelo', (_e, nome) => {
 });
 
 ipcMain.on('alertar', () => {
-  if (janela && !janela.isFocused()) janela.flashFrame(true);
+  if (!janela || janela.isFocused()) return;
+  janela.flashFrame(true);
+  if (!janela.isVisible() && !estado.naoLidas) { estado.naoLidas = true; pintarBandeja(); }
 });
 
 ipcMain.on('abrir-link', (_e, url) => {

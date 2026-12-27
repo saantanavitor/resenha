@@ -87,6 +87,7 @@
     <!-- Botões em cima do móvel selecionado -->
     <div class="dec-barra" id="decBarra" hidden>
       <button id="decGirar"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.6-6.4L21 8 M21 3v5h-5" /></svg><span>Girar</span><kbd>R</kbd></button>
+      <button id="decDuplicar" title="Duplicar (Ctrl+D)"><svg viewBox="0 0 24 24"><path d="M9 9h11v11H9z M15 9V4H4v11h5" /></svg><span>Duplicar</span><kbd>Ctrl D</kbd></button>
       <button id="decExcluir" class="perigo"><svg viewBox="0 0 24 24"><path d="M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5" /></svg><span>Excluir</span><kbd>Del</kbd></button>
     </div>
 
@@ -121,7 +122,7 @@
 
     <!-- Barra de baixo -->
     <nav class="dock" id="dock" hidden>
-      <button class="eu" id="btnEu" title="Mudar meu visual"><span id="meuAvatar"></span><span><b id="meuNome"></b><small id="vozStatus"></small></span></button>
+      <button class="eu" id="btnEu" title="Meu visual e status"><span class="com-status"><span id="meuAvatar"></span><i class="ponto livre" id="meuPonto"></i></span><span><b id="meuNome"></b><small id="vozStatus"></small></span></button>
       <button class="dk" id="btnMudo" title="Silenciar microfone (M)">
         <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0 M12 18v3" /><path class="risco" d="M4 4l16 16" /></svg><span>Microfone</span></button>
       <button class="dk" id="btnSurdo" title="Desativar áudio">
@@ -228,6 +229,13 @@
     <header><button class="btn small secundario" id="tmVoltar">Voltar</button><b id="tmFilme"></b><button class="btn" id="tmEscolher">Colocar em cartaz</button><button class="x" id="tmFechar" title="Fechar">×</button></header>
     <div class="cn-site" id="tmSite"><span id="tmAviso">Abrindo o TMDB…</span></div>
     <p class="dica">Títulos e pôsteres vêm do site The Movie Database (TMDB). O Resenha não é endossado nem certificado pelo TMDB.</p>
+  </div>
+</div>
+<div class="modal" id="modalSite" hidden>
+  <div class="modal-caixa cn-caixa st-caixa">
+    <header><b id="stTitulo">Stremio</b><button class="btn" id="stPassar">Passar no telão</button><button class="x" id="stFechar" title="Fechar">×</button></header>
+    <div class="cn-site" id="stSite"><span id="stAviso"></span></div>
+    <p class="dica" id="stDica"></p>
   </div>
 </div>
 <div class="modal" id="modalGeladeira" hidden>
@@ -338,6 +346,13 @@
       <option value="desligada">Desligada</option>
     </select>
 
+    <label for="cfgFala">Quando o microfone abre</label>
+    <select id="cfgFala"><option value="voz">Quando eu falar</option><option value="tecla">Só enquanto eu apertar uma tecla</option></select>
+    <div id="cfgTeclaLinha" hidden>
+      <button class="btn secundario" id="cfgTecla" title="Clique para trocar a tecla"></button>
+      <p class="dica" id="cfgTeclaDica"></p>
+    </div>
+
     <label class="check"><input type="checkbox" id="cfgGate" checked> Cortar o som quando eu não estiver falando</label>
     <div class="medidor" title="O que passa da linha amarela é transmitido">
       <div class="medidor-barra" id="medidorBarra"></div>
@@ -355,6 +370,11 @@
     <select id="cfgSaida"></select>
     <label for="cfgViolao">Volume do violão dos outros: <span id="cfgViolaoTxt"></span></label>
     <input type="range" id="cfgViolao" class="sensibilidade" min="0" max="100" step="5">
+    <div id="cfgJanela" hidden>
+      <label>Janela</label>
+      <label class="check"><input type="checkbox" id="cfgBandeja"> Ao fechar a janela, continuar aberto perto do relógio</label>
+      <label class="check"><input type="checkbox" id="cfgIniciar"> Abrir junto com o Windows, só no ícone perto do relógio</label>
+    </div>
     <button class="btn secundario cfg-celular" id="cfgCelular">Conectar meu celular</button>
     <div id="cfgAvancado">
     <label for="cfgServidor">Servidor</label>
