@@ -1026,6 +1026,8 @@ $('grupoOk').onclick = async () => {
   const nome = $('apelido').value.trim();
   const erro = $('grupoErro');
   erro.textContent = '';
+  // Código de "Conectar meu celular" (a segunda parte tem 8 letras; a do convite, 6): entra na conta que já existe.
+  if (abaGrupo === 'entrar' && /^\w+-\w{8}$/.test($('convite').value.trim())) return conectarAparelho($('convite').value);
   if (!nome) { erro.textContent = 'Escolha um apelido.'; return; }
   const criar = abaGrupo === 'criar';
   const corpo = criar

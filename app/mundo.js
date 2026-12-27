@@ -4,12 +4,6 @@
 
 const Pixel = (() => {
   const S = window.SPRITES;
-  const carregar = (src) => new Promise((ok, erro) => {
-    const img = new Image();
-    img.onload = () => ok(img);
-    img.onerror = erro;
-    img.src = src;
-  });
   const tela = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
   const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
 
@@ -29,15 +23,46 @@ const Pixel = (() => {
   const tingidas = new Map();
   const avatares = new Map();
 
+  // Lê os pixels direto do PNG (RGBA de 8 bits). Pelo canvas não serve: Brave e Firefox
+  // embaralham de leve o getImageData contra rastreamento, e as cores-chave se perdem.
+  async function lerPng(src) {
+    const b = Uint8Array.from(atob(src.split(',')[1]), (c) => c.charCodeAt(0));
+    const v = new DataView(b.buffer);
+    const width = v.getUint32(16);
+    const height = v.getUint32(20);
+    const partes = [];
+    for (let p = 8; p < b.length; p += 12 + v.getUint32(p)) {
+      if (v.getUint32(p + 4) === 0x49444154) partes.push(b.subarray(p + 8, p + 8 + v.getUint32(p))); // IDAT
+    }
+    const fluxo = new Blob(partes).stream().pipeThrough(new DecompressionStream('deflate'));
+    const cru = new Uint8Array(await new Response(fluxo).arrayBuffer());
+    const L = width * 4;
+    const px = new Uint8ClampedArray(L * height);
+    for (let y = 0; y < height; y++) {
+      const filtro = cru[y * (L + 1)];
+      for (let i = 0; i < L; i++) {
+        const o = y * L + i;
+        const a = i >= 4 ? px[o - 4] : 0; // esquerda
+        const c = y ? px[o - L] : 0; // em cima
+        const d = i >= 4 && y ? px[o - L - 4] : 0;
+        let soma = 0;
+        if (filtro === 1) soma = a;
+        else if (filtro === 2) soma = c;
+        else if (filtro === 3) soma = (a + c) >> 1;
+        else if (filtro === 4) {
+          const pa = Math.abs(c - d);
+          const pc = Math.abs(a - d);
+          const pd = Math.abs(a + c - 2 * d);
+          soma = pa <= pc && pa <= pd ? a : pc <= pd ? c : d;
+        }
+        px[o] = (cru[y * (L + 1) + 1 + i] + soma) & 255;
+      }
+    }
+    return new ImageData(px, width, height);
+  }
+
   async function iniciar() {
-    const ler = async (src) => {
-      const img = await carregar(src);
-      const c = tela(img.width, img.height);
-      const g = c.getContext('2d', { willReadFrequently: true });
-      g.drawImage(img, 0, 0);
-      return g.getImageData(0, 0, c.width, c.height);
-    };
-    [dadosItens, dadosGente] = await Promise.all([ler(S.imgItens), ler(S.imgGente)]);
+    [dadosItens, dadosGente] = await Promise.all([lerPng(S.imgItens), lerPng(S.imgGente)]);
     folhaItens = true;
   }
 
