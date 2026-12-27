@@ -521,10 +521,10 @@ function renderMapa() {
   }
   const g = cv.getContext('2d');
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = '#3a2740';
+  g.fillStyle = '#2a2a30';
   g.fillRect(0, 0, W, H);
   for (const k of p.comodos) {
-    g.fillStyle = k.dono ? (k.dono === c.eu ? '#e8bd45' : '#a58bb0') : CORES_COMODO[k.id] || '#b9763f';
+    g.fillStyle = k.dono ? (k.dono === c.eu ? '#e8bd45' : '#8b8d98') : CORES_COMODO[k.id] || '#b9763f';
     g.fillRect((k.x - x0) * e, k.y * e, k.w * e - 0.5, k.h * e);
     for (const v of [k.porta, k.porta2]) if (v) g.fillRect((v.x - x0) * e, v.y * e, v.w * e, 2 * e);
   }
@@ -544,7 +544,7 @@ function renderMapa() {
     for (let i = 1; i < 12 && bate(ty); i++) ty = y + (i % 2 ? 11 + (i >> 1) * 10 : -10 - (i >> 1) * 10);
     ty = Math.max(6, Math.min(H - 6, ty));
     escritos.push({ x: tx, y: ty, lw });
-    g.strokeStyle = '#1f1422';
+    g.strokeStyle = '#121214';
     g.lineWidth = 3;
     g.strokeText(nome, tx, ty);
     g.fillStyle = souEu ? '#ffd978' : '#fff';

@@ -13,7 +13,7 @@ const { servidor, web } = JSON.parse(fs.readFileSync(path.join(raiz, 'config.jso
 fs.writeFileSync(path.join(saida, 'config.json'), JSON.stringify({ servidor, web, versao: version }));
 fs.writeFileSync(path.join(saida, 'manifest.webmanifest'), JSON.stringify({
   name: 'Resenha', short_name: 'Resenha', lang: 'pt-BR', start_url: './', scope: './', display: 'standalone',
-  background_color: '#2b1d2f', theme_color: '#2b1d2f',
+  background_color: '#1a1a1e', theme_color: '#1a1a1e',
   icons: [192, 512].map((n) => ({ src: `icone-${n}.png`, sizes: `${n}x${n}`, type: 'image/png', purpose: 'any maskable' })),
 }));
 
@@ -24,7 +24,7 @@ const html = fs.readFileSync(pagina, 'utf8')
   .replace('<title>', `<link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icone-192.png">
 <link rel="apple-touch-icon" href="icone-180.png">
-<meta name="theme-color" content="#2b1d2f">
+<meta name="theme-color" content="#1a1a1e">
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Resenha">

@@ -28,11 +28,11 @@ function criarJanela() {
     height: 800,
     minWidth: 940,
     minHeight: 560,
-    backgroundColor: '#2b1d2f',
+    backgroundColor: '#121214',
     title: perfil ? `Resenha (perfil ${perfil})` : 'Resenha',
     icon: path.join(__dirname, 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
-    titleBarOverlay: { color: '#2b1d2f', symbolColor: '#e6d3b8', height: 32 },
+    titleBarOverlay: { color: '#121214', symbolColor: '#c9cad0', height: 32 },
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
