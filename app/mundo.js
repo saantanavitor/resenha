@@ -107,6 +107,20 @@ const Pixel = (() => {
     return tingidas.get(c);
   }
 
+  // Marcas dos acessórios (arte/acessorios.py), sobre o que já está embaixo: 2 escurece um tom,
+  // 3 apaga (o cabelo que não cabe no chapéu) e 4 é a lente, que tinge sem esconder o olho.
+  function agir(px, i, marca) {
+    if (!px[i + 3]) return;
+    if (marca === 3) { px[i + 3] = 0; return; }
+    const chave = px[i + 2] === 1;
+    if (marca === 2) {
+      if (chave) px[i + 1] = Math.max(10, px[i + 1] - 10);
+      else for (let k = 0; k < 3; k++) px[i + k] *= 0.75;
+    } else if (!chave || px[i] !== 10 + S.chaves.indexOf('k_olho')) {
+      [px[i], px[i + 1], px[i + 2]] = [196, 226, 232];
+    }
+  }
+
   // Folha de uma pessoa: 4 direções x 5 poses, já com cabelo, acessório, cores e contorno.
   // Cache com limite (LRU): o editor de visual gera uma variante por opção a cada clique
   // (renderer/casa-ui.js, renderVisual), então sem limite isso cresce sem parar.
@@ -130,8 +144,15 @@ const Pixel = (() => {
     const d = new ImageData(W, ch);
     for (const nome of usar) {
       const ini = camadas.indexOf(nome) * ch * W * 4;
+      const fim = ini + ch * W * 4;
+      // Coroa e orelhas ficam em cima do cabelo alto, do boné e da touca, não dentro.
+      const sobe = nome === acc && ['coroa', 'gatinho'].includes(acc) ? ({ black: 6, bone: 5, touca: 5 }[A.cabelo[av.cabelo]] || 0) * W * 4 : 0;
       for (let i = 0; i < d.data.length; i += 4) {
-        if (dadosGente.data[ini + i + 3]) for (let k = 0; k < 4; k++) d.data[i + k] = dadosGente.data[ini + i + k];
+        const o = ini + i + sobe;
+        if (o >= fim || !dadosGente.data[o + 3]) continue;
+        const marca = dadosGente.data[o] ? 0 : dadosGente.data[o + 2];
+        if (marca > 1 && marca < 5) agir(d.data, i, marca);
+        else for (let k = 0; k < 4; k++) d.data[i + k] = dadosGente.data[o + k];
       }
     }
     trocar(d.data, {
@@ -169,6 +190,13 @@ const Pixel = (() => {
     c.className = classe;
     if (folhaItens) c.getContext('2d').drawImage(pessoa(av), 11, y, 26, 26, 0, 0, 26, 26);
     return c;
+  }
+
+  // Este ponto do desenho tem móvel? (sombra não conta)
+  function opaco(s, x, y) {
+    const px = Math.floor(x);
+    const py = Math.floor(y);
+    return px >= 0 && py >= 0 && px < s.w && py < s.h && dadosItens.data[((s.y + py) * dadosItens.width + s.x + px) * 4 + 3] > 200;
   }
 
   // Um móvel sozinho, para a paleta de decoração.
@@ -294,8 +322,12 @@ const Pixel = (() => {
     return { s: S.itens[`pet_${Casa.AVATAR.pet[tipo]}${passo}_${d}`], f: folha(cor) };
   }
 
-  return { pet, mesa, jogo, peca, iniciar, letreiro, folha, pessoa, retrato, amostra, itens: S.itens, gente: S.gente, tela };
+  return { pet, mesa, jogo, peca, iniciar, letreiro, folha, pessoa, retrato, amostra, opaco, itens: S.itens, gente: S.gente, tela };
 })();
+
+// Móveis com costas: ficam rentes à parede (a mesma lista está em ENCOSTAM, no arte/moveis.py).
+const ENCOSTAM = new Set('cama cama_casal beliche criado_mudo guarda_roupa escrivaninha mesa_pc tv tv_pequena caixa_som estante violao teclado halteres fliper1 fliper2 cooler comoda arara penteadeira rack_game frigobar maquina_cafe aquario vitrola bateria bicicleta trofeus sofa2 sofa3 poltrona urso'.split(' '));
+const VAO = 9; // entre o último ladrilho e as paredes dos lados sobra um pedaço de chão
 
 const EMOTES = ['👋', '😂', '❤️', '👍', '🔥', '🍺', '💤', '🎉'];
 
@@ -334,6 +366,29 @@ class Mundo {
       for (const p of this.pessoas.values()) this.assentar(p);
       this.ultimo = performance.now();
     }, 1000);
+  }
+
+  // Quantos pixels o móvel anda para o lado até encostar na parede. i: posição no mapa.
+  encosto(i, k = this.planta.porId.get(Casa.zonaEm(this.planta, Math.floor(i.x), Math.max(i.y, 0)))) {
+    const m = Casa.MOVEIS[i.t];
+    if (!k || m.onde || !ENCOSTAM.has(i.t) || k.id === 'quintal') return 0;
+    const b = Casa.base(i.t, i.g);
+    const esq = i.x === k.x;
+    const dir = i.x + b.w === k.x + k.w;
+    if (esq === dir) return 0;
+    if (i.g === (esq ? 3 : 1)) return esq ? -VAO : VAO; // de costas para a parede do lado
+    if (i.g % 2) return 0;
+    // De lado para a parede: encosta, a não ser que haja outro móvel colado nele.
+    const x = esq ? i.x + b.w : i.x - 1;
+    for (let y = i.y; y < i.y + b.h; y++) if (this.ocupa(x, y, i)) return 0;
+    return esq ? -VAO : VAO;
+  }
+  ocupa(x, y, menos) {
+    return this.planta.itens.some((o) => {
+      if (Casa.MOVEIS[o.t].onde || (o.t === menos.t && o.x === menos.x && o.y === menos.y)) return false;
+      const b = Casa.base(o.t, o.g);
+      return x >= o.x && x < o.x + b.w && y >= o.y && y < o.y + b.h;
+    });
   }
 
   // ── Estado ─────────────────────────────────────────────────────────────────
@@ -512,6 +567,7 @@ class Mundo {
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') this.correndo = true;
       if (digitando() || e.ctrlKey || e.altKey || e.metaKey) return;
       if (document.fullscreenElement && e.code !== 'KeyM') return; // vendo em tela cheia: o boneco fica parado
+      if (e.code in DIR && this.edicao && this.cbs.aoSeta?.(DIR[e.code])) { e.preventDefault(); return; }
       if (e.code in DIR) {
         this.teclas.delete(DIR[e.code]);
         this.teclas.add(DIR[e.code]);
@@ -527,7 +583,7 @@ class Mundo {
     window.addEventListener('focusin', () => { if (digitando()) this.teclas.clear(); });
 
     this.cv.addEventListener('mousemove', (e) => { this.mouse = this.ladrilho(e); });
-    this.cv.addEventListener('mouseleave', () => { this.mouse = null; });
+    this.cv.addEventListener('mouseleave', () => { if (!this.cbs.arrastando?.()) this.mouse = null; }); // arrastando além da borda, vale o último lugar
     this.cv.addEventListener('mousedown', (e) => {
       document.activeElement?.blur?.();
       const t = this.ladrilho(e);
@@ -850,6 +906,8 @@ class Mundo {
 
     // Itens chatos e de parede entram direto; o resto é ordenado por profundidade.
     this.objetos = [];
+    this.objetosDaEdicao = [];
+    this.desvio = new Map(); // "x,y" -> quanto o assento andou para encostar na parede
     for (const i of p.itens) {
       const m = Casa.MOVEIS[i.t];
       if (i.setup) { // mesa gamer: montada por peças a cada quadro (o RGB e o jogo se mexem)
@@ -857,7 +915,13 @@ class Mundo {
         continue;
       }
       const sp = Pixel.itens[m.giros ? `${i.t}_${i.g}` : i.t];
-      const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, Math.floor(i.x), i.y) };
+      const lado = this.encosto(i);
+      if (lado && m.senta) { // quem senta vai junto
+        const b = Casa.base(i.t, i.g);
+        for (let y = i.y; y < i.y + b.h; y++) for (let x = i.x; x < i.x + b.w; x++) this.desvio.set(`${x},${y}`, lado);
+      }
+      const o = { i, sp, folha: Pixel.folha(m.tinta ? i.c : 0), x: i.x * T + sp.ox + lado, y: i.y * T + sp.oy, zona: Casa.zonaEm(p, Math.floor(i.x), i.y) };
+      if (this.edicao && o.zona === this.edicao.z) this.objetosDaEdicao.push(Object.assign(o, { prof: m.onde === 'tapete' ? -1 : m.onde === 'parede' ? 0 : (i.y + Casa.base(i.t, i.g).h) * T }));
       if (m.onde === 'tapete') { g.drawImage(o.folha, sp.x, sp.y, sp.w, sp.h, o.x, o.y, sp.w, sp.h); continue; }
       const b = Casa.base(i.t, i.g);
       // Assento de frente fica atrás de quem senta; de costas, na frente.
@@ -1018,7 +1082,8 @@ class Mundo {
     let d = p.d;
     let y = Math.round(p.py * 32) + 24;
     const zonzo = Math.min(1, Math.max(0, (this.alcoolDe(p) - 2) / 3)); // depois de duas doses, balança
-    const x = Math.round(p.px * 32 + 16 + (zonzo ? Math.sin(agora / 380 + p.px) * 4 * zonzo : 0));
+    p.desvio = (assento != null && assento !== false && this.desvio.get(`${tx},${ty}`)) || 0;
+    const x = Math.round(p.px * 32 + 16 + p.desvio + (zonzo ? Math.sin(agora / 380 + p.px) * 4 * zonzo : 0));
     if (assento != null && assento !== false) { pose = 3; d = assento; y -= 8; }
     else if (!parado) pose = [1, 0, 2, 0][Math.floor(p.fase * 2.4) % 4];
     else if (p.emote && p.emote.e === 0 && agora - p.emote.t < 2200) { pose = Math.floor(agora / 180) % 2 ? 4 : 0; d = 0; }
@@ -1131,7 +1196,7 @@ class Mundo {
     const c = this.planta.porId.get(this.edicao.z);
     const b = Casa.base(s.t, s.g);
     const parede = Casa.MOVEIS[s.t].onde === 'parede';
-    const x = (c.x + s.x) * 32;
+    const x = (c.x + s.x) * 32 + this.encosto({ ...s, x: c.x + s.x, y: c.y + s.y }, c);
     const y = (c.y + Math.max(0, s.y)) * 32 - (parede ? 54 : 0);
     const h = parede ? 54 : b.h * 32;
     g.fillStyle = 'rgba(88,101,242,.28)';
@@ -1141,21 +1206,35 @@ class Mundo {
     g.strokeRect(x + 1, y + 1, b.w * 32 - 2, h - 2);
   }
 
+  // O móvel na mão: desliza até o lugar, um pouco erguido, com a vaga marcada no chão.
   desenharFantasma(g) {
     const f = this.edicao.fantasma;
     const c = this.planta.porId.get(this.edicao.z);
     const m = Casa.MOVEIS[f.t];
     const sp = Pixel.itens[m.giros ? `${f.t}_${f.g}` : f.t];
     const b = Casa.base(f.t, f.g);
-    const x = (c.x + f.x) * 32;
+    const x = (c.x + f.x) * 32 + (f.ok ? this.encosto({ ...f, x: c.x + f.x, y: c.y + f.y }, c) : 0);
     const y = (c.y + Math.max(0, f.y)) * 32;
-    g.globalAlpha = 0.75;
-    g.drawImage(Pixel.folha(m.tinta ? f.c : 0), sp.x, sp.y, sp.w, sp.h, x + sp.ox, y + sp.oy, sp.w, sp.h);
-    g.globalAlpha = 0.35;
-    g.fillStyle = f.ok ? '#6fd07a' : '#ef5350';
-    if (m.onde === 'parede') g.fillRect(x, y - 54, b.w * 32, 54);
-    else g.fillRect(x, y, b.w * 32, b.h * 32);
+    const v = this.edicao.voo;
+    if (!v || v.t !== f.t || v.g !== f.g || Math.hypot(v.x - x, v.y - y) > 400) this.edicao.voo = { t: f.t, g: f.g, x, y };
+    else { v.x += (x - v.x) * 0.4; v.y += (y - v.y) * 0.4; }
+    const { x: vx, y: vy } = this.edicao.voo;
+    const alto = m.onde === 'parede' ? 54 : b.h * 32;
+    const topo = m.onde === 'parede' ? y - 54 : y;
+    g.fillStyle = f.ok ? 'rgba(63,197,115,.35)' : 'rgba(224,50,56,.4)';
+    g.fillRect(x, topo, b.w * 32, alto);
+    g.strokeStyle = f.ok ? '#3fc573' : '#fa777c';
+    g.lineWidth = 2;
+    g.strokeRect(x + 1, topo + 1, b.w * 32 - 2, alto - 2);
+    g.globalAlpha = f.ok ? 0.95 : 0.6;
+    g.drawImage(Pixel.folha(m.tinta ? f.c : 0), sp.x, sp.y, sp.w, sp.h, Math.round(vx) + sp.ox, Math.round(vy) + sp.oy - (m.onde ? 0 : 4), sp.w, sp.h);
     g.globalAlpha = 1;
+  }
+
+  // Item do modo decoração embaixo do ponto (fx, fy): vale o desenho inteiro, o da frente primeiro.
+  itemEm(t) {
+    const achados = this.objetosDaEdicao.filter((o) => Pixel.opaco(o.sp, t.fx * 32 - o.x, t.fy * 32 - o.y));
+    return achados.sort((a, b) => a.prof - b.prof).pop()?.i || null;
   }
 
   desenharTextos(g, tela, dpr, agora) {
@@ -1218,7 +1297,7 @@ class Mundo {
     const ordem = [...this.pessoas.values()].sort((a, b) => a.py - b.py);
     for (const p of ordem) {
       if (this.escondida(p)) continue;
-      const [x, y0] = tela(p.px * 32 + 16, p.topo ?? p.py * 32);
+      const [x, y0] = tela(p.px * 32 + 16 + (p.desvio || 0), p.topo ?? p.py * 32);
       let y = y0 - 9 * dpr;
       const fala = this.cbs.falando?.(p.id);
       const lh = pilula(p.nome + (this.alcoolDe(p) > 3 ? ' 🥴' : '') + (p.surdo ? ' 🎧' : ''), x, y, {
