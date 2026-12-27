@@ -31,6 +31,7 @@ async function iniciarCasa() {
     },
     aoDireito: () => { if (decoracao) soltarItem(); },
     aoDecorar,
+    naMao: () => !!decoracao?.item && !decoracao.volta,
     aoTecla,
     aoQuadro: () => { posicionarBarra(); atualizarAcoes(); },
     aoTocar: () => { $('emotes').hidden = true; },
@@ -749,7 +750,8 @@ $('btnArrumar').onclick = () => { $('btnArrumar').blur(); arrumarComodo(); };
 function comecarDecoracao(dados, titulo) {
   const c = dados.conexao;
   decoracao = { ...dados, item: null, volta: null, sel: null, antes: [], aba: 'chao', cor: 0 };
-  mundo.edicao = { z: dados.z, fantasma: null };
+  mundo.edicao = { z: dados.z, fantasma: null, pan: 0 };
+  mundo.andarCamera((mundo.pessoas.get(mundo.eu)?.px + 0.5 - mundo.planta.porId.get(dados.z).x - mundo.planta.porId.get(dados.z).w / 2) * 32 || 0); // cômodo largo: começa por onde estou
   $('decTitulo').textContent = titulo;
   $('decSuperficies').hidden = !!dados.comum;
   mundo.rota = [];
@@ -813,13 +815,14 @@ function renderDecoracao() {
     renderDecoracao();
   });
   for (const b of document.querySelectorAll('[data-dec]')) marcar(b, 'ativa', b.dataset.dec === aba);
+  $('decSuperficies').hidden = !!decoracao.comum || (noCelular() && aba !== 'parede'); // no celular o espaço é da lista de móveis
   const rolagem = $('decItens').scrollTop;
   $('decItens').replaceChildren(...catalogo().filter(([, m]) => (m.onde || 'chao') === aba).map(([t, m]) =>
     h('button', { class: 'dec-item' + (item?.t === t ? ' sel' : ''), title: m.nome, onclick: () => (decoracao.item?.t === t ? soltarItem() : pegarItem({ t, g: 0, c: cor })) },
       Pixel.amostra(t, 0, m.tinta ? cor : 0), h('span', {}, m.nome))));
   $('decItens').scrollTop = rolagem;
   $('decDesfazer').disabled = !decoracao.antes.length;
-  $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`) : item
+  $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar ou excluir. Arraste para mover.${mundo.folgaDaCamera() ? ' Arraste o chão para ver o resto.' : ''} ${decor.itens.length} de ${decoracao.max}.`) : item
     ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Botão direito cancela.`
     : `Clique em um móvel para girar ou excluir. Arraste para mover. ${decor.itens.length} de ${decoracao.max}.`;
   const { sel } = decoracao;
