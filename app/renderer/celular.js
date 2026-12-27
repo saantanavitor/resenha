@@ -75,10 +75,12 @@ async function conectarAparelho(codigo) {
     c.conectar();
     $('modalGrupo').hidden = true;
     abrirGrupo(g.convite);
-    toast('Celular conectado à sua conta.');
+    toast(NO_NAVEGADOR ? 'Celular conectado à sua conta.' : 'Este PC entrou na sua conta.');
   } catch (e) {
     const texto = e instanceof TypeError ? 'Não foi possível falar com o servidor.' : e.message;
-    if (conexaoAtiva()) toast(texto, 5000); else erro.textContent = texto;
+    if (!$('modalGrupo').hidden) $('grupoErro').textContent = texto;
+    else if (conexaoAtiva()) toast(texto, 5000);
+    else erro.textContent = texto;
   } finally {
     $('ccOk').disabled = false;
   }
@@ -93,7 +95,8 @@ function lerCodigoDoEndereco() {
 }
 
 if (NO_NAVEGADOR) {
-  $('cfgCelular').hidden = $('cfgAvancado').hidden = $('btnTransmitir').hidden = true;
+  $('cfgCelular').hidden = noCelular(); // navegador do computador também pode ser o aparelho principal
+  $('cfgAvancado').hidden = $('btnTransmitir').hidden = true;
   $('sgPc').hidden = true;
   $('sgWeb').hidden = false;
   $('sgWeb').onsubmit = (e) => { e.preventDefault(); conectarAparelho($('ccCodigo').value); };
