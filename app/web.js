@@ -59,6 +59,8 @@ if (NO_NAVEGADOR) (() => {
   });
 
   const nada = () => {};
+  let ultimoToque = Date.now();
+  for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'focus']) window.addEventListener(ev, () => { ultimoToque = Date.now(); }, { capture: true, passive: true });
   window.resenha = {
     config: async () => (await fetch('config.json', { cache: 'no-cache' })).json(),
     lerModelo: async (nome) => new Uint8Array(await (await fetch('vendor/ruido/' + nome)).arrayBuffer()),
@@ -67,6 +69,11 @@ if (NO_NAVEGADOR) (() => {
     fontes: async () => [],
     escolherFonte: nada,
     audioApp: { disponivel: async () => false, listar: async () => [], iniciar: async () => ({ ok: false }), parar: nada, aoDados: () => nada },
+    site: { abrir: nada, mover: nada, esconder: nada, fechar: nada, aoMudar: nada },
+    vigiarTecla: async () => false,
+    aoTecla: nada,
+    janela: { opcoes: async () => null, estado: nada, aoVisivel: nada, aoMudo: nada },
+    tempoParado: async () => (Date.now() - ultimoToque) / 1000,
     tmdb: { abrir: nada, mover: nada, fechar: nada, voltar: nada, aoMudar: nada },
     instalarAtualizacao: nada,
   };

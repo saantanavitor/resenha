@@ -139,6 +139,7 @@ class Chamada {
     this.micPronto = null;
     this.mudo = false;
     this.surdo = false;
+    this.soComTecla = this.teclaApertada = false;
     this.semPermissaoFala = false;
 
     // Mixer de saída: cada voz -> ganho próprio -> mestre (ensurdecer) -> alto-falante
@@ -466,9 +467,19 @@ class Chamada {
     this.aplicarMudo();
   }
 
+  // Apertar para falar: ligado, o microfone só abre com a tecla apertada.
+  setTecla(ligado, apertada) {
+    this.soComTecla = ligado;
+    this.teclaApertada = apertada;
+    this.aplicarMudo();
+  }
+
+  calado() {
+    return this.mudo || this.surdo || this.semPermissaoFala || (this.soComTecla && !this.teclaApertada);
+  }
+
   aplicarMudo() {
-    const fechado = this.mudo || this.surdo || this.semPermissaoFala;
-    this.mic?.getAudioTracks().forEach((t) => (t.enabled = !fechado));
+    this.mic?.getAudioTracks().forEach((t) => (t.enabled = !this.calado()));
   }
 
   setSaida(id) {
@@ -477,14 +488,14 @@ class Chamada {
 
   // ── Transmitir tela ────────────────────────────────────────────────────────
 
-  // som: { modo: 'nenhum' | 'sistema' | 'app' | 'apps', hwnd, fora }
+  // som: { modo: 'nenhum' | 'sistema' | 'app' | 'apps' | 'site', hwnd, fora }
   async transmitir(fonteId, som, qualidade) {
     if (!this.canal) throw new Error('Entre em casa para transmitir.');
     this.pararTransmissao(false);
     this.qualidade = QUALIDADES[qualidade] || QUALIDADES['720p60'];
     const { width, height, fps } = this.qualidade;
 
-    const sistema = som.modo === 'sistema';
+    const sistema = som.modo === 'sistema' || som.modo === 'site';
     await window.resenha.escolherFonte(fonteId, sistema);
     const stream = await navigator.mediaDevices.getDisplayMedia({
       video: { width: { ideal: width }, height: { ideal: height }, frameRate: { ideal: fps, max: fps } },
@@ -494,7 +505,7 @@ class Chamada {
             noiseSuppression: false,
             autoGainControl: false,
             // Todo o som do PC menos o próprio Resenha (os amigos não se ouvem de volta).
-            restrictOwnAudio: true,
+            restrictOwnAudio: som.modo !== 'site', // o site do cinema toca dentro do Resenha
             suppressLocalAudioPlayback: false,
           }
         : false,
@@ -524,6 +535,7 @@ class Chamada {
     video.contentHint = 'motion';
     video.addEventListener('ended', () => this.pararTransmissao());
     this.tela = stream;
+    this.doSite = som.modo === 'site';
     this.enviar({ type: 'stream', ativo: true });
     this.aoMudar();
     return stream;
@@ -649,7 +661,7 @@ class Chamada {
       let mudou = false;
       for (const [id, an] of this.analisadores) {
         const silenciado = id === this.eu
-          ? this.mudo || this.surdo || this.semPermissaoFala
+          ? this.calado()
           : this.volumeDe(id).mudo || !this.podeFalar(id) || !this.alcance(id);
         const limiar = id === this.eu ? this.limiarLocal || LIMIAR_FALA : LIMIAR_FALA;
         const fala = nivelRms(an, buf) > limiar && !silenciado;
@@ -754,8 +766,7 @@ class RelayVoz {
     this.ts += 20000;
     let soma = 0;
     for (let i = 0; i < f32.length; i++) soma += f32[i] * f32[i];
-    const calado = this.ch.mudo || this.ch.surdo || this.ch.semPermissaoFala;
-    if (calado || Math.sqrt(soma / f32.length) < SILENCIO_RMS) return this.enviarLote();
+    if (this.ch.calado() || Math.sqrt(soma / f32.length) < SILENCIO_RMS) return this.enviarLote();
     enc.encode(new AudioData({ format: 'f32-planar', sampleRate: 48000, numberOfFrames: f32.length, numberOfChannels: 1, timestamp: this.ts, data: f32 }));
   }
 

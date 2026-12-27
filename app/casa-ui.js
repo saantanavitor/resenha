@@ -205,7 +205,7 @@ function renderTopo() {
 
   const rtc = chamada?.rtc;
   const minhaTela = dentro && rtc.tela && !verMinha
-    ? [h('button', { class: 'placa vivo', onclick: () => { verMinha = true; render(); } }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), 'Ver a minha transmissão')] : [];
+    ? [h('button', { class: 'placa vivo', onclick: () => { if (rtc.doSite) return abrirSite(); verMinha = true; render(); } }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), rtc.doSite ? 'Mexer no filme' : 'Ver a minha transmissão')] : [];
   $('vivos').replaceChildren(...minhaTela, ...(!dentro ? [] : membros.filter((m) => m.stream && m.casa && m.id !== c.eu && !rtc.assistindo.has(m.id)).map((m) => {
     const z = mundo.zonaDe(m.id);
     if (z !== zonaAtual) {
@@ -221,7 +221,18 @@ function renderTopo() {
 
 $('btnEntrarCasa').onclick = () => { const c = conexaoAtiva(); if (c?.deslocado) c.usarAqui(); else if (c?.online) entrarCasa(c); };
 $('btnPortariaAvatar').onclick = () => abrirAvatar();
-$('btnEu').onclick = () => abrirAvatar();
+$('btnEu').onclick = (e) => {
+  const r = $('btnEu').getBoundingClientRect();
+  $('btnEu').blur();
+  const opcao = (texto, cor, atual, acao) => h('button', { class: 'menu-item com-ponto', onclick: () => { fecharMenu(); acao(); } }, h('i', { class: 'ponto ' + cor }), texto + (atual ? ' ✓' : ''));
+  abrirMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.top - 180 }, [
+    itemMenu('Mudar meu visual…', abrirAvatar),
+    sepMenu(),
+    opcao('Disponível', 'livre', !ocupado, () => ocupado && mudarOcupado(false)),
+    opcao('Ocupado', 'ocupado', ocupado, () => !ocupado && mudarOcupado(true)),
+    h('div', { class: 'menu-dica' }, `Parado por ${MINUTOS_AUSENTE} minutos, seu boneco dorme sozinho.`),
+  ]);
+};
 
 function renderUsuario() {
   const c = conexaoAtiva();
@@ -231,6 +242,8 @@ function renderUsuario() {
   marcar($('dock'), 'fora', !chamada);
   $('meuAvatar').replaceChildren(avatar(eu));
   $('meuNome').textContent = eu.nome;
+  $('meuPonto').className = 'ponto ' + (eu.status || 'livre');
+  avisarJanela();
   marcar($('btnMudo'), 'desligado', mudo || surdo);
   marcar($('btnSurdo'), 'desligado', surdo);
   $('btnMudo').title = mudo ? 'Ativar microfone (M)' : 'Silenciar microfone (M)';
@@ -249,7 +262,7 @@ function renderUsuario() {
       : rtc.semPermissaoFala ? 'sem permissão para falar'
         : sem.length ? `⚠ conectando com ${nomes(sem)}…`
           : via.length ? `🔁 via servidor com ${nomes(via)}`
-            : surdo ? 'sem ouvir ninguém' : mudo ? 'microfone fechado' : 'em casa';
+            : surdo ? 'sem ouvir ninguém' : mudo ? 'microfone fechado' : tecla.ligada ? `${tecla.qual.nome.length > 9 ? 'aperte' : `segure ${tecla.qual.nome}`} para falar` : 'em casa';
   if (perto.length) st.title = 'A rede não permitiu conexão direta com essas pessoas, então a voz passa pelo servidor do Resenha. A transmissão de tela entre vocês fica indisponível.';
 
   const pode = conexao.pode(P.TRANSMITIR);
@@ -291,6 +304,8 @@ function itensDoQuarto(q) {
 // ── Teclas ───────────────────────────────────────────────────────────────────
 
 function aoTecla(e) {
+  if (decoracao && e.ctrlKey && e.code === 'KeyD') { e.preventDefault(); return duplicarItem(); }
+  if (e.ctrlKey) return;
   if (decoracao && e.code === 'KeyR') return girarItem(e.shiftKey ? 3 : 1);
   if (decoracao && e.code === 'Escape') { if (decoracao.item) soltarItem(); else selecionar(null); return; }
   if (decoracao && (e.code === 'Delete' || e.code === 'Backspace')) return excluirItem();
@@ -345,7 +360,7 @@ function fecharPaineis() {
 // ── Porta trancada ───────────────────────────────────────────────────────────
 
 function somDeBatida() {
-  if (surdo) return;
+  if (surdo || ocupado) return;
   const ctx = new AudioContext();
   for (const t of [0, 0.16, 0.36]) {
     const o = ctx.createOscillator();
@@ -370,7 +385,7 @@ function aoBaterem(c, id) {
   const nome = c.membros.get(id)?.nome || 'Alguém';
   document.querySelector('.batida')?.remove();
   somDeBatida();
-  window.resenha.alertar();
+  if (!ocupado) window.resenha.alertar();
   const aviso = h('div', { class: 'batida painel-jogo', role: 'alert' },
     h('b', {}, `${nome} está batendo na sua porta`),
     h('div', { class: 'linha' },
@@ -518,7 +533,7 @@ function renderMembros() {
       avatar(m),
       h('div', { class: 'quem' },
         h('div', { class: 'nome', style: cor ? `color:${cor}` : null }, m.nome + (m.id === c.grupo.dono ? ' 👑' : '') + (m.id === c.eu ? ' (você)' : '')),
-        h('div', { class: 'sub' }, m.stream ? h('span', { class: 'ao-vivo' }, 'AO VIVO') : null, onde)),
+        h('div', { class: 'sub' }, m.stream ? h('span', { class: 'ao-vivo' }, 'AO VIVO') : null, m.online && m.status ? h('i', { class: 'ponto ' + m.status }) : null, (m.online && { ausente: 'ausente · ', ocupado: 'ocupado · ' }[m.status] || '') + onde)),
       m.casa ? h('span', { class: 'icones', html: m.surdo ? ICONES.surdo : m.mudo || !c.pode(P.FALAR, m.id) ? ICONES.micOff : '' }) : null,
       m.id !== c.eu && alcance(c, m.id) > 0 ? avisoVoz(c, m.id, false) : null,
       ir ? h('button', { class: 'btn small secundario', onclick: () => irAtePessoa(m.id) }, 'Ir até') : null);
@@ -826,9 +841,9 @@ function renderDecoracao() {
       Pixel.amostra(t, 0, m.tinta ? cor : 0), h('span', {}, m.nome))));
   $('decItens').scrollTop = rolagem;
   $('decDesfazer').disabled = !decoracao.antes.length;
-  $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar ou excluir. Arraste para mover.${mundo.folgaDaCamera() ? ' Arraste o chão para ver o resto.' : ''} ${decor.itens.length} de ${decoracao.max}.`) : item
+  $('decDica').textContent = noCelular() ? (item ? 'Toque no cômodo para colocar. Toque de novo no móvel da lista para desistir.' : `Toque em um móvel para girar, duplicar ou excluir. Arraste para mover.${mundo.folgaDaCamera() ? ' Arraste o chão para ver o resto.' : ''} ${decor.itens.length} de ${decoracao.max}.`) : item
     ? `Clique no cômodo para colocar.${Casa.MOVEIS[item.t].giros ? ' R gira.' : ''} Esc cancela.`
-    : `Arraste para mover. Com um móvel selecionado: setas ajustam, R gira e Del exclui. ${decor.itens.length} de ${decoracao.max}.`;
+    : `Arraste para mover. Com um móvel selecionado: setas ajustam, R gira, Ctrl+D duplica e Del exclui. ${decor.itens.length} de ${decoracao.max}.`;
   const { sel } = decoracao;
   mundo.edicao.sel = sel;
   $('decBarra').hidden = !sel;
@@ -934,6 +949,22 @@ function vagaPerto(itens, novo, x, y, longe, gosto = () => 0) {
     }
   }
   return melhor?.i || null;
+}
+
+// Copia o móvel selecionado para a vaga mais perto, de preferência do lado direito. A cópia fica
+// selecionada, então repetir vai enfileirando.
+function duplicarItem() {
+  const { sel, decor } = decoracao;
+  if (!sel) return;
+  const m = Casa.MOVEIS[sel.t];
+  if (decor.itens.length >= decoracao.max) return toast('O cômodo já está cheio.');
+  if (!m.q && sel.t !== 'escritorio') return toast('Desse só pode ter um no cômodo.');
+  const b = Casa.base(sel.t, sel.g);
+  const x = sel.x + b.w;
+  const vaga = vagaPerto(decor.itens, sel, x, sel.y, 16, (n) => (n.y === sel.y && n.x >= x ? -1 : 0));
+  if (!vaga) return toast('Não há mais espaço para outro igual.');
+  decoracao.sel = vaga;
+  mudarDecor({ itens: [...decor.itens, vaga] });
 }
 
 // Setas: empurram o móvel selecionado, um ladrilho por vez.
@@ -1074,6 +1105,7 @@ $('decPiso').onchange = () => mudarDecor({ piso: $('decPiso').value });
 for (const b of document.querySelectorAll('[data-dec]')) b.onclick = () => { decoracao.aba = b.dataset.dec; renderDecoracao(); };
 $('decFechar').onclick = descartarDecoracao;
 $('decGirar').onclick = () => { $('decGirar').blur(); girarItem(); };
+$('decDuplicar').onclick = () => { $('decDuplicar').blur(); duplicarItem(); };
 $('decExcluir').onclick = () => { $('decExcluir').blur(); excluirItem(); };
 $('decDesfazer').onclick = desfazerDecor;
 $('decPadrao').onclick = () => { decoracao.item = decoracao.sel = null; mudarDecor(decoracao.comum ? { itens: Casa.padraoComum(mundo.planta.porId.get(decoracao.z)) } : Casa.decorPadrao(decoracao.n)); };
