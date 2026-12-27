@@ -498,8 +498,8 @@ class Mundo {
       if (dist <= 1.5 && (!melhor || dist < melhor.dist)) melhor = { uso: m.uso, item: i, dist, x: i.x + b.w / 2, y: i.y - 1.2 };
       if (melhor?.item === i && m.uso === 'tela') Object.assign(melhor, { x: i.x + 0.5, y: i.costas ? 2.75 : 8.95, minha: i.dono === this.eu }); // sem cobrir o rosto de quem joga
     }
-    // No navegador não dá para transmitir: a mesa gamer só abre a personalização, para o dono.
-    if (NO_NAVEGADOR && melhor?.uso === 'tela') return melhor.minha ? { ...melhor, uso: 'mesa', minha: false } : null;
+    // No celular não dá para transmitir: a mesa gamer só abre a personalização, para o dono.
+    if (!podeTransmitir() && melhor?.uso === 'tela') return melhor.minha ? { ...melhor, uso: 'mesa', minha: false } : null;
     return melhor;
   }
 

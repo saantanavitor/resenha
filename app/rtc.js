@@ -498,7 +498,17 @@ class Chamada {
             suppressLocalAudioPlayback: false,
           }
         : false,
+      ...(NO_NAVEGADOR && {
+        selfBrowserSurface: 'exclude', // a própria casa não aparece na lista
+        surfaceSwitching: 'include',
+        // Sem como tirar as vozes daqui do som do PC, só o som de uma guia: senão os amigos se ouvem de volta.
+        systemAudio: navigator.mediaDevices.getSupportedConstraints().restrictOwnAudio ? 'include' : 'exclude',
+      }),
     });
+    if (!this.canal) { // saiu de casa com a janela de escolha aberta
+      stream.getTracks().forEach((t) => t.stop());
+      throw new Error('Entre em casa para transmitir.');
+    }
 
     if (som.modo === 'app' || som.modo === 'apps') {
       try {

@@ -4,6 +4,8 @@
 
 const NO_NAVEGADOR = !window.resenha;
 const noCelular = () => document.documentElement.classList.contains('cel');
+// No celular nenhum navegador deixa capturar a tela; no computador, quase todos deixam.
+const podeTransmitir = () => !NO_NAVEGADOR || (!noCelular() && !!navigator.mediaDevices?.getDisplayMedia);
 
 if (NO_NAVEGADOR) (() => {
   const raiz = document.documentElement;

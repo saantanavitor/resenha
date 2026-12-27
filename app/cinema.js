@@ -25,7 +25,8 @@ function renderCinema() {
   const botao = (texto, onclick, classe = '') => h('button', { class: 'btn ' + classe, onclick }, texto);
   $('cnTitulo').textContent = !cine ? 'Quem vai escolher o filme?' : minha ? 'Você escolhe o filme' : `${nomeDe(cine.dono)} escolhe o filme`;
   $('cnTexto').textContent = !cine ? 'Só uma pessoa por vez escolhe e transmite no cinema. A vez acaba quando ela sai da sala.'
-    : NO_NAVEGADOR && minha ? 'Para pôr um filme em cartaz e transmitir, use o Resenha no PC. Daqui dá para tocar YouTube no telão, pelo botão TV.'
+    : NO_NAVEGADOR && minha ? (podeTransmitir() ? 'Abra o filme no seu computador e transmita a guia ou a janela para todo mundo assistir. O cartaz no telão só dá para pôr pelo app de Windows.'
+      : 'Para pôr um filme em cartaz e transmitir, use o Resenha no computador. Daqui dá para tocar YouTube no telão, pelo botão TV.')
     : !minha ? 'Quando essa pessoa sair do cinema ou passar a vez, você pode escolher.'
       : filme ? 'O filme já está no telão. Abra ele no seu PC e transmita a janela para todo mundo assistir.'
         : 'Procure no TMDB o que vocês vão ver e coloque em cartaz.';
@@ -38,10 +39,10 @@ function renderCinema() {
   }
   $('cnAcoes').replaceChildren(...[
     botao('Fechar', fechar, 'secundario'),
-    !cine && !NO_NAVEGADOR ? botao('Eu escolho', () => { querTmdb = true; enviarCine({ a: 'pegar' }); }) : null,
+    !cine && podeTransmitir() ? botao('Eu escolho', () => { querTmdb = !NO_NAVEGADOR; enviarCine({ a: 'pegar' }); }) : null,
     minha || (cine && c.pode(P.GERENCIAR_GRUPO)) ? botao(minha ? 'Passar a vez' : 'Tirar a vez', () => enviarCine({ a: 'largar' }), 'secundario') : null,
     minha && !NO_NAVEGADOR ? botao(filme ? 'Trocar o filme' : 'Procurar no TMDB', abrirTmdb, filme ? 'secundario' : '') : null,
-    minha && filme && !NO_NAVEGADOR && !chamada?.rtc.tela ? botao('Transmitir o filme', () => { fechar(); $('btnTransmitir').click(); }) : null,
+    minha && (filme || NO_NAVEGADOR) && podeTransmitir() && !chamada?.rtc.tela ? botao('Transmitir o filme', () => { fechar(); $('btnTransmitir').click(); }) : null,
   ].filter(Boolean));
 }
 
