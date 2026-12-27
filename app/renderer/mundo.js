@@ -553,6 +553,7 @@ class Mundo {
     let toque = null; // { x, y, em, andou } dedo que pode virar um toque ou uma caminhada
     let pinca = null;
     let seguindo = null;
+    let puxa = null; // decorando: { x, t, colocar, andou } dedo que arrasta o cômodo, não um móvel
     const parar = () => { clearInterval(seguindo); seguindo = null; toque = null; };
     const distancia = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); };
     this.cv.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false }); // sem o clique de mouse de mentira
@@ -561,10 +562,17 @@ class Mundo {
       document.activeElement?.blur?.();
       this.cbs.aoTocar?.();
       dedos.set(e.pointerId, e);
+      if (dedos.size === 2 && this.edicao) { this.mouse = this.dedo = null; this.cbs.aoSoltar?.(); puxa = { x: e.clientX, andou: true }; return; }
       if (dedos.size === 2) { parar(); this.rota = []; pinca = { d: distancia(), z: this.escala() }; return; }
       const t = this.ladrilho(e);
       if (dedos.size > 2 || !t) return;
-      if (this.edicao) { this.mouse = t; this.cbs.aoDecorar?.(t, e); return; }
+      if (this.edicao) {
+        const colocar = this.cbs.naMao?.(); // com um móvel novo na mão, só coloca se for um toque
+        if (!colocar) { this.mouse = t; this.cbs.aoDecorar?.(t, e); }
+        puxa = colocar || !this.edicao.sel ? { x: e.clientX, t, colocar, andou: false } : null;
+        this.dedo = puxa ? null : e;
+        return;
+      }
       toque = { x: e.clientX, y: e.clientY, andou: false };
       seguindo = setInterval(() => {
         const d = dedos.get(e.pointerId);
@@ -578,12 +586,25 @@ class Mundo {
       if (!dedos.has(e.pointerId)) return;
       dedos.set(e.pointerId, e);
       if (pinca && dedos.size === 2) this.zoom = Math.max(1, Math.min(6, Math.round(pinca.z * distancia() / pinca.d)));
-      else if (this.edicao) { this.mouse = this.ladrilho(e); this.cbs.aoArrastar?.(); }
+      else if (this.edicao && puxa) {
+        if (!puxa.andou && Math.abs(e.clientX - puxa.x) < 8) return;
+        this.andarCamera((puxa.x - e.clientX) * this.cv.width / this.cv.clientWidth / this.escala() / dedos.size);
+        puxa.x = e.clientX;
+        puxa.andou = true;
+      } else if (this.edicao) { this.dedo = e; this.mouse = this.ladrilho(e); this.cbs.aoArrastar?.(); }
     });
     const soltar = (e) => {
       if (!dedos.delete(e.pointerId)) return;
       if (pinca) { if (!dedos.size) pinca = null; return; }
-      if (this.edicao) { this.cbs.aoSoltar?.(); this.mouse = null; return parar(); }
+      if (this.edicao) {
+        this.dedo = null;
+        if (dedos.size) { puxa = { x: [...dedos.values()][0].clientX, andou: true }; return; }
+        if (puxa?.colocar && !puxa.andou && e.type === 'pointerup') this.cbs.aoDecorar?.(puxa.t, e);
+        puxa = null;
+        this.cbs.aoSoltar?.();
+        this.mouse = null;
+        return parar();
+      }
       const era = toque;
       parar();
       if (!era) return;
@@ -603,6 +624,20 @@ class Mundo {
     return noCelular() && this.cv.clientHeight > this.cv.clientWidth;
   }
 
+  // Decorando no celular, cômodo largo não cabe na tela em tamanho bom para o dedo: dá para arrastar.
+  folgaDaCamera() {
+    if (!this.edicao || !noCelular()) return 0;
+    const util = this.cv.width - (this.painelEmbaixo() ? 0 : 330 * (window.devicePixelRatio || 1));
+    return Math.max(0, (this.planta.porId.get(this.edicao.z).w * 32 + 24 - util / this.escala()) / 2);
+  }
+  andarCamera(dx) {
+    if (!this.edicao) return;
+    const folga = this.folgaDaCamera();
+    const novo = Math.max(-folga, Math.min(folga, (this.edicao.pan || 0) + dx));
+    if (this.cam) this.cam.x += novo - (this.edicao.pan || 0);
+    this.edicao.pan = novo;
+  }
+
   escala() {
     const larguraBoa = noCelular() ? 400 : 560;
     const z = this.zoom || Math.max(1, Math.min(6, Math.round(Math.min(this.cv.height / 420, this.cv.width / larguraBoa))));
@@ -610,11 +645,15 @@ class Mundo {
     if (this.painelEmbaixo()) {
       const k = this.planta.porId.get(this.edicao.z);
       const livre = this.cv.height * 0.54 - 64 * (window.devicePixelRatio || 1);
-      return Math.max(0.5, Math.min(z, Math.floor(Math.min(this.cv.width / (k.w * 32 + 16), livre / 300) * 2) / 2));
+      const dpr = window.devicePixelRatio || 1;
+      const meio = (v) => Math.max(0.5, Math.floor(Math.min(v, livre / 300, dpr * 1.15) * 2) / 2);
+      const inteiro = meio(this.cv.width / (k.w * 32 + 16));
+      return inteiro * 32 >= 26 * dpr ? inteiro : meio(dpr * 1.15);
     }
     // Decorando: o quarto inteiro cabe no espaço que sobra ao lado do painel.
     const dpr = window.devicePixelRatio || 1;
     const cabe = Math.min((this.cv.width - 330 * dpr) / (this.planta.porId.get(this.edicao.z).w * 32 + 24), (this.cv.height - 150 * dpr) / 300);
+    if (noCelular() && cabe * 32 < 22 * dpr) return Math.max(0.5, Math.floor(Math.min((this.cv.height - 150 * dpr) / 300, dpr) * 2) / 2);
     return cabe < 1 ? Math.max(0.4, cabe) : Math.min(z, Math.floor(cabe)); // a sala de jogos é larga: em janela pequena, encolhe
   }
 
@@ -854,7 +893,13 @@ class Mundo {
     if (this.edicao) {
       const k = this.planta.porId.get(this.edicao.z);
       const embaixo = this.painelEmbaixo();
-      alvo.x = (k.x + k.w / 2) * 32 + (embaixo ? 0 : (165 * dpr) / z);
+      if (this.dedo && this.edicao.fantasma) { // levando um móvel até a beirada: o cômodo anda junto
+        const r = cv.getBoundingClientRect();
+        const fim = r.right - (embaixo ? 0 : 330);
+        const lado = this.dedo.clientX < r.left + 36 ? -1 : this.dedo.clientX > fim - 36 ? 1 : 0;
+        if (lado) { this.andarCamera(lado * 3); this.mouse = this.ladrilho(this.dedo); this.cbs.aoArrastar?.(); }
+      }
+      alvo.x = (this.edicao.pan || 0) + (k.x + k.w / 2) * 32 + (embaixo ? 0 : (165 * dpr) / z);
       alvo.y = (k.y + k.h / 2 - 1) * 32 + (embaixo ? h * 0.23 - 28 * dpr : 25 * dpr) / z;
     }
     if (!this.cam || Math.hypot(alvo.x - this.cam.x, alvo.y - this.cam.y) > 600) this.cam = { ...alvo };
