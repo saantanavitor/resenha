@@ -83,6 +83,7 @@ function aoMudarQuartos(c, zerar = false) {
   const antes = !zerar && mundo.plantaDe === c ? mundo.planta : null;
   const dono = (p) => p?.porId.get(mundo.liberado)?.dono;
   const donoAntes = dono(antes);
+  Pixel.letreiro(c.grupo.nome);
   mundo.setQuartos(quartos, comuns);
   if (antes && donoAntes !== dono(mundo.planta)) mundo.liberado = null; // o quarto liberado mudou de dono
   mundo.plantaDe = c;

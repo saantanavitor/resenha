@@ -318,6 +318,7 @@ class Conexao {
         this.grupo = msg.grupo;
         this.g.nomeGrupo = msg.grupo.nome;
         salvarGrupos();
+        if (this === conexaoAtiva()) aoMudarQuartos(this); // o nome está no letreiro da sala de jogos
         render();
         break;
 
