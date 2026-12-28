@@ -16,6 +16,9 @@ const QUALIDADES = {
 
 const LIMIAR_FALA = 0.01; // RMS (~ -40 dB) a partir do qual alguém conta como "falando"
 const dbParaRms = (db) => 10 ** (db / 20);
+const ESPERA_TELA = 9000; // ms esperando o vídeo por um caminho antes de tentar outro
+const soPorPonte = new Set(); // com quem a rede não deixa conectar direto: depois de uma queda, já vai pelo repasse
+const MAX_REPASSES = 3; // para quantas pessoas eu repasso o vídeo de alguém
 const ESPERA_CONEXAO = 10000; // ms tentando antes de avisar "sem conexão com fulano"
 
 // ── Microfone com supressão de ruído ─────────────────────────────────────────
@@ -122,7 +125,7 @@ function nivelRms(an, buf) {
 }
 
 class Chamada {
-  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar, semP2P, alcance, mesmoComodo }) {
+  constructor({ enviar, eu, iceServers, aoMudar, volumeDe, podeFalar, semP2P, alcance, mesmoComodo, aoPerderTela }) {
     this.semP2P = !!semP2P;
     this.enviar = enviar; // (msg) => void, via WebSocket do grupo
     this.eu = eu;
@@ -133,6 +136,8 @@ class Chamada {
 
     this.alcance = alcance || (() => 1); // (id) => 0..1: quanto eu e essa pessoa nos ouvimos
     this.mesmoComodo = mesmoComodo || (() => true); // só dá para assistir a tela de quem está no mesmo cômodo
+
+    this.aoPerderTela = aoPerderTela || (() => {}); // quem eu assistia caiu
 
     this.canal = null;
     this.mic = null;
@@ -155,7 +160,10 @@ class Chamada {
     this.audioApp = null; // captura de áudio de um aplicativo (quando usada)
     this.qualidade = QUALIDADES['720p60'];
     this.espectadores = new Map(); // membroId -> RTCPeerConnection (eu transmitindo)
-    this.assistindo = new Map(); // membroId -> { pc, stream }
+    this.assistindo = new Map(); // membroId -> { pc, stream, ok, n, por, oculto, pedidos, ... } (ver tentarTela)
+    this.indiretos = new Map(); // quem me assiste pelo repasse -> quem repassa
+    this.repasses = new Map(); // "dono|para" -> { pc, dono, para, n }: vídeo dos outros que eu repasso
+    this.tentativaTela = Date.now();
 
     this.falando = new Set();
     this.analisadores = new Map(); // membroId -> AnalyserNode
@@ -215,7 +223,7 @@ class Chamada {
   sair() {
     if (!this.canal) return;
     this.pararTransmissao(false);
-    for (const id of [...this.assistindo.keys()]) this.pararDeAssistir(id, false);
+    for (const id of [...this.assistindo.keys()]) this.pararDeAssistir(id);
     for (const id of [...this.voz.keys()]) this.fecharVoz(id);
     this.relay?.parar();
     this.relay = null;
@@ -246,8 +254,13 @@ class Chamada {
     for (const id of [...(this.tentandoDesde?.keys() || [])]) if (!naSala.has(id)) this.tentandoDesde.delete(id);
     for (const id of [...this.assistindo.keys()]) {
       const m = membros.find((x) => x.id === id);
-      if (!naSala.has(id) || !m.stream) this.pararDeAssistir(id, false);
+      if (naSala.has(id) && m.stream) continue;
+      const via = this.assistindo.get(id);
+      this.pararDeAssistir(id, false);
+      if (!naSala.has(id) && !via.oculto) this.aoPerderTela(id);
     }
+    for (const id of [...this.indiretos.keys()]) if (!naSala.has(id)) this.indiretos.delete(id);
+    for (const r of [...this.repasses.values()]) if (!naSala.has(r.para)) this.fecharRepasse(r.dono, r.para);
     for (const id of [...this.espectadores.keys()]) if (!naSala.has(id)) this.fecharEspectador(id);
     this.aplicarAlcance();
 
@@ -277,6 +290,8 @@ class Chamada {
     if (this.relay) for (const id of [...this.relay.destinos]) if (!this.alcance(id)) this.relay.destinos.delete(id);
     for (const id of [...this.assistindo.keys()]) if (!this.mesmoComodo(id)) this.pararDeAssistir(id);
     for (const id of [...this.espectadores.keys()]) if (!this.mesmoComodo(id)) this.fecharEspectador(id);
+    for (const id of [...this.indiretos.keys()]) if (!this.mesmoComodo(id)) this.indiretos.delete(id);
+    for (const r of [...this.repasses.values()]) if (!this.mesmoComodo(r.para)) this.fecharRepasse(r.dono, r.para, true);
   }
 
   aplicarEnvio(id, v) {
@@ -288,13 +303,18 @@ class Chamada {
 
   // ── Voz ────────────────────────────────────────────────────────────────────
 
-  novaPc() {
+  novaPc(_id) {
     if (this.semP2P) return new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'relay' }); // teste: nunca conecta
     return new RTCPeerConnection({ iceServers: this.iceServers, bundlePolicy: 'max-bundle' });
   }
 
+  // Tenho conexão direta com essa pessoa agora?
+  direto(id) {
+    return this.voz.get(id)?.pc.connectionState === 'connected';
+  }
+
   criarVoz(id) {
-    const pc = this.novaPc();
+    const pc = this.novaPc(id);
     // O Chromium só entrega o áudio remoto ao WebAudio se o stream estiver num elemento
     // de mídia; ele fica mudo e o som real sai pelo mixer.
     const audio = new Audio();
@@ -320,7 +340,7 @@ class Chamada {
       entrada.fonte.connect(entrada.ganho);
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') this.tentandoDesde.delete(id);
+      if (pc.connectionState === 'connected') { this.tentandoDesde.delete(id); soPorPonte.delete(id); }
       if (pc.connectionState === 'failed' && this.voz.get(id)?.pc === pc) {
         this.fecharVoz(id);
         if (this.eu < id && this.membrosNaSala.has(id)) setTimeout(() => this.ligarVoz(id), 1000);
@@ -425,8 +445,17 @@ class Chamada {
     try {
       switch (dados.k) {
         case 'voz': return await this.sinalVoz(de, dados);
-        case 'tela-pedir': return await this.adicionarEspectador(de);
-        case 'tela-parar': return this.fecharEspectador(de);
+        case 'tela-pedir': return await this.adicionarEspectador(de, dados);
+        case 'tela-parar':
+          if (dados.o) return this.fecharRepasse(dados.o, de);
+          this.indiretos.delete(de);
+          this.fecharEspectador(de);
+          return this.aoMudar();
+        case 'tela-oculta': return this.marcarOculto(de, dados.oc);
+        case 'tela-ponte': return this.indicarPonte(de, dados);
+        case 'tela-via': return this.usarPonte(de, dados);
+        case 'tela-repassar': return this.aceitarRepasse(de, dados);
+        case 'tela-fim': return this.repasseAcabou(de, dados);
         case 'tela': return await this.sinalTela(de, dados);
       }
     } catch (e) {
@@ -548,14 +577,74 @@ class Chamada {
     this.audioApp?.parar();
     this.audioApp = null;
     for (const id of [...this.espectadores.keys()]) this.fecharEspectador(id);
+    this.indiretos.clear();
     if (avisar) this.enviar({ type: 'stream', ativo: false });
     this.aoMudar();
   }
 
-  async adicionarEspectador(id) {
+  // A internet caiu: solta a captura sem parar, para continuar dela quando eu voltar.
+  soltarTela() {
+    if (!this.tela) return null;
+    const { tela, audioApp, doSite, qualidade } = this;
+    this.tela = this.audioApp = null;
+    // Sem redesenhar aqui: o cinema acharia que a transmissão acabou e fecharia o Stremio.
+    for (const pc of this.espectadores.values()) pc.close();
+    this.espectadores.clear();
+    this.indiretos.clear();
+    return { tela, audioApp, doSite, qualidade };
+  }
+
+  retomarTela(guardada) {
+    const video = guardada.tela.getVideoTracks()[0];
+    if (!this.canal || this.tela || video?.readyState !== 'live') return false;
+    Object.assign(this, guardada);
+    video.addEventListener('ended', () => this.pararTransmissao());
+    this.enviar({ type: 'stream', ativo: true });
+    this.aoMudar();
+    return true;
+  }
+
+  // Quantas pessoas veem a minha tela: direto ou pelo repasse de alguém.
+  quantosAssistem() {
+    const todos = new Set(this.indiretos.keys());
+    for (const [id, pc] of this.espectadores) if (!pc.oculto) todos.add(id);
+    return todos.size;
+  }
+
+  marcarOculto(id, oculto) {
+    const pc = this.espectadores.get(id);
+    if (pc) pc.oculto = !!oculto;
+    this.aoMudar();
+  }
+
+  // Essa pessoa não consegue receber direto de mim: escolhe no cômodo alguém que conecte com nós dois
+  // (de preferência quem já está assistindo) e pede para repassar.
+  indicarPonte(para, { n, via, nao }) {
+    if (!this.tela || !this.membrosNaSala.has(para) || !this.mesmoComodo(para)) return;
+    this.indiretos.delete(para);
+    this.fecharEspectador(para);
+    const fora = new Set([para, ...(Array.isArray(nao) ? nao : [])]);
+    const carga = (id) => [...this.indiretos.values()].filter((x) => x === id).length;
+    const vendo = (id) => Number(this.espectadores.get(id)?.connectionState === 'connected');
+    const [por = null] = (Array.isArray(via) ? via : [])
+      .filter((id) => !fora.has(id) && this.membrosNaSala.has(id) && this.mesmoComodo(id) && this.direto(id) && carga(id) < MAX_REPASSES)
+      .sort((x, y) => vendo(y) - vendo(x) || carga(x) - carga(y));
+    this.enviar({ type: 'sinal', para, dados: { k: 'tela-via', n, por } });
+    if (por) {
+      const { fps, kbps } = this.qualidade;
+      this.indiretos.set(para, por);
+      this.enviar({ type: 'sinal', para: por, dados: { k: 'tela-repassar', para, n, q: { fps, kbps } } });
+    }
+    this.aoMudar();
+  }
+
+  async adicionarEspectador(id, { n, oc } = {}) {
     if (!this.tela || !this.membrosNaSala.has(id) || !this.mesmoComodo(id)) return;
     this.fecharEspectador(id);
-    const pc = this.novaPc();
+    this.indiretos.delete(id);
+    const pc = this.novaPc(id);
+    pc.n = n; // número da tentativa: resposta de uma tentativa velha não vale para esta
+    pc.oculto = !!oc; // só recebe para repassar
     this.espectadores.set(id, pc);
 
     for (const track of this.tela.getTracks()) {
@@ -563,13 +652,13 @@ class Chamada {
       if (track.kind === 'video') preferirCodec(t, 'video/H264');
     }
     pc.onicecandidate = (e) => {
-      if (e.candidate) this.enviar({ type: 'sinal', para: id, dados: { k: 'tela', cand: e.candidate } });
+      if (e.candidate) this.enviar({ type: 'sinal', para: id, dados: { k: 'tela', l: 'e', n, cand: e.candidate } });
     };
     pc.onconnectionstatechange = () => {
       if (['failed', 'closed'].includes(pc.connectionState) && this.espectadores.get(id) === pc) this.fecharEspectador(id);
     };
     await pc.setLocalDescription(await pc.createOffer());
-    this.enviar({ type: 'sinal', para: id, dados: { k: 'tela', sdp: pc.localDescription } });
+    this.enviar({ type: 'sinal', para: id, dados: { k: 'tela', l: 'e', n, sdp: pc.localDescription } });
     this.aoMudar();
   }
 
@@ -581,8 +670,7 @@ class Chamada {
     this.aoMudar();
   }
 
-  async limitarEnvio(pc) {
-    const { fps, kbps } = this.qualidade;
+  async limitarEnvio(pc, { fps, kbps } = this.qualidade) {
     for (const sender of pc.getSenders()) {
       if (sender.track?.kind !== 'video') continue;
       const p = sender.getParameters();
@@ -596,48 +684,223 @@ class Chamada {
 
   // ── Assistir transmissão de alguém ─────────────────────────────────────────
 
-  assistir(id) {
-    if (this.assistindo.has(id)) return;
-    this.assistindo.set(id, { pc: null, stream: null });
-    this.enviar({ type: 'sinal', para: id, dados: { k: 'tela-pedir' } });
+  // Cada tela aberta tenta sozinha até dar certo: direto com quem transmite e, se a rede dos dois
+  // não deixa, por alguém do cômodo que conecte com ambos. "oculto" é a tela que eu só recebo para repassar.
+  assistir(id, oculto = false) {
+    const ja = this.assistindo.get(id);
+    if (ja) {
+      if (ja.oculto && !oculto) this.ocultarTela(id, ja, false);
+      return;
+    }
+    this.assistindo.set(id, {
+      pc: null, stream: null, ok: false, caiu: false, motivo: null, n: 0, timer: null,
+      modo: null, diretas: 0, por: null, nao: new Set(), oculto, pedidos: new Map(),
+    });
+    this.tentarTela(id);
+  }
+
+  // As telas que eu abri para ver.
+  telasAbertas() {
+    return [...this.assistindo].filter(([, a]) => !a.oculto).map(([id]) => id);
+  }
+
+  ocultarTela(id, a, oculto) {
+    a.oculto = oculto;
+    this.enviar({ type: 'sinal', para: id, dados: { k: 'tela-oculta', oc: oculto } });
     this.aoMudar();
+  }
+
+  // Fechei a tela. Se alguém depende de mim para ver, continuo recebendo só para repassar.
+  fecharTela(id) {
+    const a = this.assistindo.get(id);
+    if (a?.pedidos.size) this.ocultarTela(id, a, true);
+    else this.pararDeAssistir(id);
   }
 
   pararDeAssistir(id, avisar = true) {
     const a = this.assistindo.get(id);
     if (!a) return;
-    a.pc?.close();
     this.assistindo.delete(id);
+    clearTimeout(a.timer);
+    this.largarRepasses(id, a);
+    this.largarPonte(id, a);
+    a.pc?.close();
     if (avisar) this.enviar({ type: 'sinal', para: id, dados: { k: 'tela-parar' } });
     this.aoMudar();
   }
 
-  async sinalTela(de, { sdp, cand }) {
-    if (sdp?.type === 'offer') {
-      const a = this.assistindo.get(de);
-      if (!a) return; // não pedi para assistir
-      a.pc?.close();
-      const pc = this.novaPc();
-      a.pc = pc;
-      pc.onicecandidate = (e) => {
-        if (e.candidate) this.enviar({ type: 'sinal', para: de, dados: { k: 'tela', cand: e.candidate } });
+  largarPonte(id, a) {
+    if (a.por) this.enviar({ type: 'sinal', para: a.por, dados: { k: 'tela-parar', o: id } });
+    a.por = null;
+  }
+
+  tentarTela(id) {
+    const a = this.assistindo.get(id);
+    if (!a) return;
+    clearTimeout(a.timer);
+    this.largarRepasses(id, a);
+    this.largarPonte(id, a);
+    a.pc?.close();
+    a.pc = null;
+    a.ok = false;
+    a.n = ++this.tentativaTela;
+    a.modo = a.oculto || (!soPorPonte.has(id) && a.diretas < (this.direto(id) ? 2 : 1) && !this.semConexao().includes(id)) ? 'direto' : 'ponte';
+    this.enviar({ type: 'sinal', para: id, dados: a.modo === 'direto' ? { k: 'tela-pedir', n: a.n, oc: a.oculto }
+      : { k: 'tela-ponte', n: a.n, nao: [...a.nao], via: [...this.membrosNaSala].filter((x) => x !== id && this.direto(x)) } });
+    this.esperarTela(id, a);
+    this.aoMudar();
+  }
+
+  esperarTela(id, a, ms = ESPERA_TELA) {
+    const { n } = a;
+    clearTimeout(a.timer);
+    a.timer = setTimeout(() => this.telaFalhou(id, n), ms);
+  }
+
+  telaFalhou(id, n) {
+    const a = this.assistindo.get(id);
+    if (!a || a.n !== n) return;
+    if (a.oculto) return this.pararDeAssistir(id); // quem dependia de mim procura outro
+    if (a.ok) a.caiu = true;
+    else if (a.por) a.nao.add(a.por);
+    else if (a.modo === 'direto') a.diretas++;
+    else return this.semPonte(id, a, 'antigo');
+    this.tentarTela(id);
+  }
+
+  // Ninguém pode repassar agora: espera um pouco e recomeça do zero.
+  semPonte(id, a, motivo) {
+    const { n } = a;
+    a.motivo = motivo;
+    a.nao.clear();
+    a.diretas = 0;
+    clearTimeout(a.timer);
+    a.timer = setTimeout(() => { if (this.assistindo.get(id) === a && a.n === n) this.tentarTela(id); }, 3000);
+    this.aoMudar();
+  }
+
+  usarPonte(de, { n, por }) {
+    const a = this.assistindo.get(de);
+    if (!a || a.n !== n || a.modo !== 'ponte' || a.por) return;
+    if (!por) return this.semPonte(de, a, 'ninguem');
+    a.por = por;
+    a.motivo = null;
+    this.esperarTela(de, a, ESPERA_TELA + 3000); // quem repassa pode ainda ter que abrir o vídeo
+    this.aoMudar();
+  }
+
+  repasseAcabou(de, { o, n }) {
+    if (this.assistindo.get(o)?.por === de) this.telaFalhou(o, n);
+  }
+
+  telaConectou(id, a) {
+    clearTimeout(a.timer);
+    if (a.por && !this.direto(id)) soPorPonte.add(id);
+    Object.assign(a, { ok: true, caiu: false, motivo: null, diretas: 0 });
+    a.nao.clear();
+    for (const para of a.pedidos.keys()) this.ligarRepasse(id, para);
+    this.aoMudar();
+  }
+
+  // ── Repassar o vídeo de alguém ─────────────────────────────────────────────
+
+  aceitarRepasse(dono, { para, n, q }) {
+    const antes = this.repasses.has(`${dono}|${para}`) ? 1 : 0;
+    // No celular gastaria o pacote de dados; e quem já recebe por repasse não repassa de novo.
+    if (noCelular() || !this.membrosNaSala.has(para) || !this.mesmoComodo(para) || !this.mesmoComodo(dono) || !this.direto(para)
+      || this.repasses.size - antes >= MAX_REPASSES || this.assistindo.get(dono)?.modo === 'ponte') {
+      return this.enviar({ type: 'sinal', para, dados: { k: 'tela-fim', o: dono, n } });
+    }
+    this.assistir(dono, true);
+    const a = this.assistindo.get(dono);
+    const limite = (v, max) => (Number.isFinite(v) && v > 0 ? Math.min(v, max) : max);
+    a.pedidos.set(para, { n, q: { fps: limite(q?.fps, 60), kbps: limite(q?.kbps, 7000) } });
+    if (a.ok) this.ligarRepasse(dono, para);
+  }
+
+  async ligarRepasse(dono, para) {
+    const a = this.assistindo.get(dono);
+    const { n, q } = a.pedidos.get(para);
+    const chave = `${dono}|${para}`;
+    this.repasses.get(chave)?.pc.close();
+    const pc = this.novaPc(para);
+    this.repasses.set(chave, { pc, dono, para, n, q });
+    this.aoMudar();
+    const mandar = (dados) => this.enviar({ type: 'sinal', para, dados: { k: 'tela', l: 'e', o: dono, n, ...dados } });
+    try {
+      for (const track of a.stream.getTracks()) {
+        const t = pc.addTransceiver(track, { direction: 'sendonly', streams: [a.stream] });
+        if (track.kind === 'video') preferirCodec(t, 'video/H264');
+      }
+      pc.onicecandidate = (e) => { if (e.candidate) mandar({ cand: e.candidate }); };
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'failed' && this.repasses.get(chave)?.pc === pc) this.fecharRepasse(dono, para, true);
       };
+      await pc.setLocalDescription(await pc.createOffer());
+      mandar({ sdp: pc.localDescription });
+    } catch (e) {
+      console.warn('repasse', e);
+      if (this.repasses.get(chave)?.pc === pc) this.fecharRepasse(dono, para, true);
+    }
+  }
+
+  fecharRepasse(dono, para, avisar = false) {
+    const chave = `${dono}|${para}`;
+    const a = this.assistindo.get(dono);
+    const n = a?.pedidos.get(para)?.n ?? this.repasses.get(chave)?.n;
+    this.repasses.get(chave)?.pc.close();
+    this.repasses.delete(chave);
+    a?.pedidos.delete(para);
+    if (avisar) this.enviar({ type: 'sinal', para, dados: { k: 'tela-fim', o: dono, n } });
+    if (a?.oculto && !a.pedidos.size) this.pararDeAssistir(dono);
+    this.aoMudar();
+  }
+
+  largarRepasses(dono, a) {
+    for (const [para, { n }] of a.pedidos) {
+      this.repasses.get(`${dono}|${para}`)?.pc.close();
+      this.repasses.delete(`${dono}|${para}`);
+      this.enviar({ type: 'sinal', para, dados: { k: 'tela-fim', o: dono, n } });
+    }
+    a.pedidos.clear();
+  }
+
+  // o: de quem é o vídeo, quando vem por repasse; n: número da tentativa; l: 'e' veio de quem envia
+  // o vídeo, 'a' de quem assiste. Versões antigas não mandam nenhum dos três.
+  async sinalTela(de, { sdp, cand, o, n, l }) {
+    const dono = o || de;
+    const a = this.assistindo.get(dono);
+    const recebo = a && (a.por || dono) === de && (n === undefined || n === a.n) ? a : null;
+    const envio = o ? this.repasses.get(`${o}|${de}`) : { pc: this.espectadores.get(de) };
+    const enviado = envio?.pc && (n === undefined || n === (o ? envio.n : envio.pc.n)) ? envio.pc : null;
+    if (sdp?.type === 'offer') {
+      if (!recebo) return; // não pedi para assistir
+      a.pc?.close();
+      const pc = this.novaPc(de);
+      a.pc = pc;
+      const mandar = (dados) => this.enviar({ type: 'sinal', para: de, dados: { k: 'tela', l: 'a', o, n, ...dados } });
+      pc.onicecandidate = (e) => { if (e.candidate) mandar({ cand: e.candidate }); };
       pc.ontrack = (e) => {
         try { e.receiver.jitterBufferTarget = 0; } catch {}
         a.stream = e.streams[0];
         this.aoMudar();
       };
-      pc.onconnectionstatechange = () => this.aoMudar();
+      pc.onconnectionstatechange = () => {
+        if (a.pc !== pc || this.assistindo.get(dono) !== a) return;
+        const e = pc.connectionState;
+        if (e === 'connected') this.telaConectou(dono, a);
+        else if (e === 'failed' || e === 'closed') this.telaFalhou(dono, a.n);
+        else if (e === 'disconnected') this.esperarTela(dono, a, 4000); // às vezes volta sozinha
+      };
       await pc.setRemoteDescription(sdp);
       await pc.setLocalDescription(await pc.createAnswer());
-      this.enviar({ type: 'sinal', para: de, dados: { k: 'tela', sdp: pc.localDescription } });
+      mandar({ sdp: pc.localDescription });
     } else if (sdp?.type === 'answer') {
-      const pc = this.espectadores.get(de);
-      if (!pc) return;
-      await pc.setRemoteDescription(sdp);
-      await this.limitarEnvio(pc);
+      if (!enviado) return;
+      await enviado.setRemoteDescription(sdp);
+      await this.limitarEnvio(enviado, envio.q);
     } else if (cand) {
-      const pc = this.espectadores.get(de) || this.assistindo.get(de)?.pc;
+      const pc = l === 'e' ? recebo?.pc : l === 'a' ? enviado : enviado || recebo?.pc;
       await pc?.addIceCandidate(cand);
     }
   }

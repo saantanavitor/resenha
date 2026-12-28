@@ -34,9 +34,8 @@ O app se atualiza sozinho quando sai uma versão nova.
   só para alguns cargos. Clique no nome da casa → *Configurações da casa*.
 - **Voz** direto entre os PCs, com mudo, ensurdecer e o indicador de quem está falando.
   Se a rede de alguém bloquear a conexão direta (CGNAT), a voz passa automaticamente pelo
-  servidor (Opus, sem enviar silêncio) — aparece "🔁 voz via servidor". Transmissão de tela
-  entre essas pessoas fica indisponível nesse caso.
-  Clique com o botão direito em alguém para mudar o **volume só para você** (0–200%) ou silenciar.
+  servidor (Opus, sem enviar silêncio) — aparece "🔁 voz via servidor". A transmissão
+  de tela chega por outra pessoa do cômodo que conecte com os dois.
 - **Transmitir** tela ou janela escolhendo de onde vem o som: **só o som de um aplicativo**
   (ex.: só o Valorant, sem o Discord), todo o som do PC (sem o próprio Resenha) ou sem som.
   Quem estiver no mesmo cômodo clica em *Assistir*.
