@@ -206,16 +206,16 @@ function renderTopo() {
   const rtc = chamada?.rtc;
   const minhaTela = dentro && rtc.tela && !verMinha
     ? [h('button', { class: 'placa vivo', onclick: () => { if (rtc.doSite) return abrirSite(); verMinha = true; render(); } }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), rtc.doSite ? 'Mexer no filme' : 'Ver a minha transmissão')] : [];
-  $('vivos').replaceChildren(...minhaTela, ...(!dentro ? [] : membros.filter((m) => m.stream && m.casa && m.id !== c.eu && !rtc.assistindo.has(m.id)).map((m) => {
+  $('vivos').replaceChildren(...minhaTela, ...(!dentro ? [] : membros.filter((m) => m.stream && m.casa && m.id !== c.eu && !rtc.telasAbertas().includes(m.id)).map((m) => {
     const z = mundo.zonaDe(m.id);
     if (z !== zonaAtual) {
       return h('button', { class: 'placa vivo', onclick: () => irAtePessoa(m.id) }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), `${m.nome} em ${nomeComodo(z)} · ir até lá`);
     }
     const sem = semConexaoVoz(c, m.id);
     return h('button', {
-      class: 'placa vivo', disabled: sem, title: sem ? 'A rede de vocês bloqueia vídeo direto entre os dois PCs.' : null,
+      class: 'placa vivo', title: sem ? 'A rede de vocês bloqueia vídeo direto: ele vem por outra pessoa que esteja aqui.' : null,
       onclick: () => { rtc.assistir(m.id); render(); },
-    }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), sem ? `${m.nome}: transmissão indisponível` : `Assistir ${m.nome}`);
+    }, h('span', { class: 'ao-vivo' }, 'AO VIVO'), `Assistir ${m.nome}`);
   })));
 }
 
@@ -257,13 +257,16 @@ function renderUsuario() {
   const perto = rtc.semConexao().filter((id) => alcance(conexao, id) > 0);
   const via = perto.filter((id) => rtc.viaServidor(id));
   const sem = perto.filter((id) => !rtc.viaServidor(id));
+  const repasso = [...new Set([...rtc.repasses.values()].map((r) => r.para))];
   st.textContent = !emCasa() ? 'entrando…'
-    : rtc.tela ? `ao vivo · ${rtc.espectadores.size} assistindo`
+    : rtc.tela ? `ao vivo · ${rtc.quantosAssistem()} assistindo`
+      : repasso.length ? `repassando o vídeo para ${nomes(repasso)}`
       : rtc.semPermissaoFala ? 'sem permissão para falar'
         : sem.length ? `⚠ conectando com ${nomes(sem)}…`
           : via.length ? `🔁 via servidor com ${nomes(via)}`
             : surdo ? 'sem ouvir ninguém' : mudo ? 'microfone fechado' : tecla.ligada ? `${tecla.qual.nome.length > 9 ? 'aperte' : `segure ${tecla.qual.nome}`} para falar` : 'em casa';
-  if (perto.length) st.title = 'A rede não permitiu conexão direta com essas pessoas, então a voz passa pelo servidor do Resenha. A transmissão de tela entre vocês fica indisponível.';
+  if (perto.length) st.title = 'A rede não permitiu conexão direta com essas pessoas, então a voz passa pelo servidor do Resenha. A transmissão de tela passa por outra pessoa do cômodo.';
+  if (repasso.length) st.title = 'A internet dessas pessoas não conecta direto com quem transmite, então o vídeo chega nelas pelo seu aparelho. Isso usa um pouco do seu upload.';
 
   const pode = conexao.pode(P.TRANSMITIR);
   $('btnTransmitir').disabled = !pode && !rtc.tela;

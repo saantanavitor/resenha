@@ -119,13 +119,13 @@ function abrirSite() {
 function cuidarDoSite() {
   if (NO_NAVEGADOR || !siteAberto) return;
   const noAr = siteNoTelao();
-  if ($('modalSite').hidden && !noAr) {
+  if ($('modalSite').hidden && !noAr && !conexaoAtiva()?.telaGuardada?.doSite) { // se só a internet caiu, o filme espera
     siteAberto = false;
     return window.resenha.site.fechar();
   }
   $('stPassar').textContent = noAr ? 'Parar de passar no telão' : 'Passar no telão';
   marcar($('stPassar'), 'perigo', noAr);
-  $('stTitulo').textContent = noAr ? `No telão · ${chamada.rtc.espectadores.size} assistindo` : 'Stremio';
+  $('stTitulo').textContent = noAr ? `No telão · ${chamada.rtc.quantosAssistem()} assistindo` : 'Stremio';
   $('stDica').textContent = noAr ? 'Pode fechar esta janela: o filme continua no telão. Para mexer nele, clique em "Mexer no filme".'
     : 'Entre com a sua conta antes de passar no telão: ela fica guardada só neste PC. Deixe o Stremio do Windows aberto, é ele que carrega os vídeos.';
 }

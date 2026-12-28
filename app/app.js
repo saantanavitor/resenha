@@ -85,6 +85,8 @@ function setVolume(id, dados) {
 }
 
 // ── Conexão com um grupo ─────────────────────────────────────────────────────
+const ESPERA_VOLTA = 60000; // ms
+
 class Conexao {
   constructor(g) {
     this.g = g;
@@ -101,6 +103,8 @@ class Conexao {
     this.tentativas = 0;
     this.encerrada = false;
     this.reentrar = null; // { pos } para voltar ao mesmo lugar depois de uma queda
+    this.telaGuardada = null; // a minha transmissão, enquanto a internet não volta
+    this.querVer = new Map(); // telas que eu via quando caiu: membroId -> até quando reabrir sozinho
     this.quartos = [];
     this.sinuca = null; // a mesa da sala de jogos
     this.deslocado = false; // estou usando em outro aparelho
@@ -153,6 +157,8 @@ class Conexao {
       clearInterval(this.ping);
       if (chamada?.conexao === this) {
         this.reentrar = { pos: mundo?.posicao(this.eu) };
+        for (const id of chamada.rtc.telasAbertas()) this.lembrarTela(id);
+        if (![4001, 4002, 4003].includes(e.code)) this.guardarTela(chamada.rtc.soltarTela());
         encerrarChamada(false);
       }
       if (e.code === 4002) {
@@ -176,6 +182,48 @@ class Conexao {
     };
   }
 
+  // Quanto tempo vale continuar sozinho de onde a queda parou.
+  lembrarTela(id) { this.querVer.set(id, Date.now() + ESPERA_VOLTA); }
+
+  guardarTela(guardada) {
+    if (!guardada) return;
+    this.telaGuardada = guardada;
+    guardada.limite = setTimeout(() => {
+      if (this.telaGuardada !== guardada) return;
+      this.largarTela();
+      toast('A internet demorou a voltar e a sua transmissão parou.', 5000);
+    }, ESPERA_VOLTA);
+  }
+
+  largarTela() {
+    const g = this.telaGuardada;
+    if (!g) return;
+    this.telaGuardada = null;
+    clearTimeout(g.limite);
+    g.tela.getTracks().forEach((t) => t.stop());
+    g.audioApp?.parar();
+    cuidarDoSite();
+  }
+
+  // Já em casa de novo: a transmissão continua de onde estava.
+  retomarTela() {
+    const { limite, ...g } = this.telaGuardada || {};
+    if (!g.tela || chamada?.conexao !== this) return;
+    if (!chamada.rtc.retomarTela(g)) return this.largarTela();
+    clearTimeout(limite);
+    this.telaGuardada = null;
+    toast('Você voltou e a sua transmissão continuou.', 4000);
+  }
+
+  reabrirTelas() {
+    for (const [id, ate] of this.querVer) {
+      if (Date.now() > ate) { this.querVer.delete(id); continue; }
+      if (!this.membros.get(id)?.stream || !chamada.rtc.membrosNaSala.has(id) || !chamada.rtc.mesmoComodo(id)) continue;
+      this.querVer.delete(id);
+      chamada.rtc.assistir(id);
+    }
+  }
+
   // Voltar a usar neste aparelho; quem estava em casa volta direto para dentro.
   usarAqui() {
     this.deslocado = false;
@@ -186,6 +234,7 @@ class Conexao {
 
   fechar() {
     this.encerrada = true;
+    this.largarTela();
     this.ws?.close();
   }
 
@@ -381,7 +430,12 @@ class Conexao {
   }
 
   sincronizarChamada() {
-    if (chamada?.conexao === this) chamada.rtc.sincronizar([...this.membros.values()]);
+    if (chamada?.conexao !== this) return;
+    chamada.rtc.sincronizar([...this.membros.values()]);
+    const eu = this.membros.get(this.eu);
+    if (!eu?.casa || eu.voz !== 'casa') return;
+    if (this.telaGuardada) this.retomarTela();
+    if (this.querVer.size) this.reabrirTelas();
   }
 }
 
@@ -452,6 +506,7 @@ async function entrarCasa(conexao, pos = null) {
     podeFalar: (id) => conexao.pode(P.FALAR, id),
     semP2P: config.semP2P,
     alcance: (id) => alcance(conexao, id),
+    aoPerderTela: (id) => conexao.lembrarTela(id),
     mesmoComodo: (id) => !!mundo && mundo.zonaDe(id) === mundo.zonaDe(conexao.eu),
   });
   chamada = { conexao, rtc };
@@ -474,6 +529,7 @@ async function entrarCasa(conexao, pos = null) {
 
 function encerrarChamada(avisar = true) {
   if (!chamada) return;
+  if (avisar) chamada.conexao.querVer.clear();
   const { rtc } = chamada;
   if (!avisar) rtc.enviar = () => {};
   rtc.sair();
@@ -493,7 +549,7 @@ function avisoVoz(c, membroId, comTexto) {
   return h('span', {
     class: 'aviso-voz',
     title: relay
-      ? 'Voz passando pelo servidor (a rede bloqueou a conexão direta). Transmissão de tela indisponível com essa pessoa.'
+      ? 'Voz passando pelo servidor (a rede bloqueou a conexão direta). A transmissão de tela passa por outra pessoa do cômodo.'
       : 'Sem conexão de voz direta; tentando pelo servidor…',
   }, relay ? (comTexto ? '🔁 via servidor' : '🔁') : (comTexto ? '⚠ sem conexão' : '⚠'));
 }
@@ -720,10 +776,10 @@ function criarAzulejo(id) {
   const minha = id === 'eu';
   const v = h('video', { autoplay: true, playsinline: true });
   v.muted = minha;
-  const a = { v, nome: h('b'), stats: h('span', { class: 'stats' }) };
+  const a = { v, nome: h('b'), aviso: h('div', { class: 'tela-aviso', hidden: true }), stats: h('span', { class: 'stats' }) };
   const volume = h('input', { type: 'range', min: 0, max: 1, step: 0.01, value: 1, 'aria-label': 'Volume da transmissão' });
   volume.oninput = () => { v.volume = Number(volume.value); };
-  a.el = h('div', { class: 'tela' }, v, h('div', { class: 'foco-barra' },
+  a.el = h('div', { class: 'tela' }, v, a.aviso, h('div', { class: 'foco-barra' },
     h('span', { class: 'ao-vivo' }, 'AO VIVO'), a.nome, h('span', { class: 'espaco' }), a.stats,
     minha ? null : h('label', { class: 'volume' }, '🔊 ', volume),
     h('button', { class: 'btn small secundario', title: 'Só esta em tela cheia (ou dois cliques na imagem)', onclick: (e) => { e.currentTarget.blur(); alternarTelaCheia(a.el); } }, icone('M4 9V4h5 M15 4h5v5 M20 15v5h-5 M9 20H4v-5'), h('span', { class: 'rot-cheia' }, 'Tela cheia')),
@@ -780,8 +836,16 @@ document.addEventListener('fullscreenchange', () => {
 
 function fecharTela(id) {
   if (id === 'eu') verMinha = false;
-  else chamada?.rtc.pararDeAssistir(id);
+  else chamada?.rtc.fecharTela(id);
   render();
+}
+
+// O que está acontecendo enquanto o vídeo de alguém não chega.
+function avisoTela(vista, nome, c) {
+  if (vista.motivo === 'ninguem') return `A internet de vocês dois não deixa o vídeo de ${nome} vir direto, e ninguém aqui conseguiu repassar. Tentando de novo…`;
+  if (vista.motivo === 'antigo') return `Não deu para receber o vídeo de ${nome}. Talvez falte essa pessoa atualizar o Resenha. Tentando de novo…`;
+  const por = vista.por && c.membros.get(vista.por)?.nome;
+  return por ? `Recebendo o vídeo de ${nome} por ${por}…` : vista.caiu ? `O vídeo de ${nome} caiu. Reconectando…` : `Conectando à tela de ${nome}…`;
 }
 
 function renderPalco() {
@@ -790,7 +854,7 @@ function renderPalco() {
   const minha = rtc?.tela || null;
   if (!minha) verMinha = false;
   if (minhaPrevia.srcObject !== minha) { minhaPrevia.srcObject = minha; if (minha) minhaPrevia.play().catch(() => {}); }
-  const ids = [...(rtc ? rtc.assistindo.keys() : []), ...(verMinha ? ['eu'] : [])];
+  const ids = [...(rtc ? rtc.telasAbertas() : []), ...(verMinha ? ['eu'] : [])];
   for (const [id, a] of azulejos) {
     if (ids.includes(id)) continue;
     // Sai da tela cheia antes de sumir; senão a página continua presa nela e ignora o mouse.
@@ -807,14 +871,17 @@ function renderPalco() {
       $('telas').append(azulejos.get(id).el);
     }
     const a = azulejos.get(id);
-    const stream = id === 'eu' ? minha : rtc.assistindo.get(id).stream;
+    const vista = id === 'eu' ? null : rtc.assistindo.get(id);
+    const stream = vista ? vista.stream : minha;
     if (a.v.srcObject !== stream) a.v.srcObject = stream || null;
     if (id !== 'eu') {
       a.v.muted = surdo;
       if (a.v.setSinkId && a.v.sinkId !== saida) a.v.setSinkId(saida).catch(() => {});
     }
     const nome = c.membros.get(id)?.nome || '';
-    a.nome.textContent = id === 'eu' ? 'Sua tela' : stream ? nome : `Conectando à tela de ${nome}…`;
+    a.nome.textContent = id === 'eu' ? 'Sua tela' : nome;
+    a.aviso.hidden = !vista || vista.ok;
+    if (vista && !vista.ok) a.aviso.textContent = avisoTela(vista, nome, c);
     a.el.classList.toggle('destaque', focado === id);
   }
   $('palcoFoco').hidden = !ids.length;
@@ -831,8 +898,11 @@ setInterval(async () => {
   for (const [id, a] of azulejos) {
     if (id === 'eu') {
       const f = rtc.tela?.getVideoTracks()[0]?.getSettings();
-      a.stats.textContent = f ? `${f.width}×${f.height} · ${rtc.espectadores.size} assistindo` : '';
-    } else a.stats.textContent = await rtc.estatisticas(id);
+      a.stats.textContent = f ? `${f.width}×${f.height} · ${rtc.quantosAssistem()} assistindo` : '';
+    } else {
+      const por = chamada.conexao.membros.get(rtc.assistindo.get(id)?.por)?.nome;
+      a.stats.textContent = [por && `por ${por}`, await rtc.estatisticas(id)].filter(Boolean).join(' · ');
+    }
   }
 }, 1000);
 
@@ -964,7 +1034,7 @@ function tempoParado() { return window.resenha.tempoParado(); }
 // Quem está vendo um filme não mexe no mouse, mas não está ausente.
 async function verAusencia() {
   const rtc = chamada?.rtc;
-  if (rtc && (rtc.tela || rtc.assistindo.size || rtc.falando.has(rtc.eu) || tvDaqui()?.tocando)) ativoEm = performance.now();
+  if (rtc && (rtc.tela || rtc.telasAbertas().length || rtc.falando.has(rtc.eu) || tvDaqui()?.tocando)) ativoEm = performance.now();
   const seg = Math.min(await tempoParado(), (performance.now() - ativoEm) / 1000);
   if (seg >= MINUTOS_AUSENTE * 60 === ausente) return;
   ausente = !ausente;
