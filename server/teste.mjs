@@ -1,6 +1,7 @@
 // Teste do servidor: com "npm run dev" rodando, execute "npm test".
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import net from 'node:net';
 import './src/casa.js';
 import './src/sinuca.js';
 
@@ -29,6 +30,23 @@ class Cliente {
   }
   andar(passos) { for (const p of passos) { this.enviar({ type: 'm', ...p, d: 0 }); this.pos = p; } }
   ir(x, y) { this.andar(Casa.caminho(this.planta, this.pos, { x, y })); }
+}
+
+// Conexão que nunca responde ao fechamento, como a de quem ficou sem internet.
+async function ligacaoMuda(conta) {
+  const { hostname, port } = new URL(BASE);
+  const s = net.connect(port, hostname);
+  s.write(`GET /api/ws?convite=${conta.convite}&membro=${conta.membro.id}&token=${conta.token} HTTP/1.1\r\nHost: ${hostname}:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16).toString('base64')}\r\n\r\n`);
+  await new Promise((r) => s.once('data', r));
+  s.resume();
+  return {
+    enviar(m) { // texto curto, com máscara zerada
+      const d = Buffer.from(JSON.stringify(m));
+      assert.ok(d.length < 126);
+      s.write(Buffer.concat([Buffer.from([0x81, 0x80 | d.length, 0, 0, 0, 0]), d]));
+    },
+    fim: () => s.destroy(),
+  };
 }
 
 const ana = await api('grupos', { nome: 'Ana', nomeGrupo: 'Teste' });
@@ -338,6 +356,27 @@ c.enviar({ type: 'cine', a: 'pegar' });
 await a.espera('cine', (m) => m.cine?.dono === c.id);
 a.ir(29, 18); // chega transmitindo com a vez ocupada: a transmissão para
 await c.espera('membro', (m) => m.membro.id === a.id && !m.membro.stream);
+// A internet de quem escolhe cai sem avisar (a conexão velha fica pendurada) e a pessoa volta para o cinema: a vez continua com ela.
+{
+  const velha = await ligacaoMuda(c1);
+  velha.enviar({ type: 'casa-entrar', pos: { x: 29, y: 17 } });
+  velha.enviar({ type: 'cine', a: 'pegar' });
+  a.msgs.length = 0;
+  await a.espera('cine', (m) => m.cine?.dono === c.id);
+  const volta = new Cliente(c1, '&volta=1');
+  assert.equal((await volta.espera('init')).cine, null);
+  volta.enviar({ type: 'casa-entrar', pos: { x: 29, y: 17 } });
+  a.enviar({ type: 'sinal', para: c.id, dados: { k: 'x' } });
+  await volta.espera('sinal'); // os sinais chegam na conexão nova, sem tropeçar na velha
+  assert.equal((await volta.espera('cine')).cine.dono, c.id);
+  volta.enviar({ type: 'cine', a: 'pegar' }); // pedir de novo responde, em vez de ficar calado
+  assert.equal((await volta.espera('cine')).cine.dono, c.id);
+  volta.enviar({ type: 'stream', ativo: true });
+  await a.espera('membro', (m) => m.membro.id === c.id && m.membro.stream);
+  velha.fim();
+  a.msgs.length = 0;
+  c.ws = volta.ws;
+}
 c.ws.close(); // caiu: libera
 await a.espera('cine', (m) => !m.cine);
 a.enviar({ type: 'comodo-decorar', zona: 'sala', itens: null });

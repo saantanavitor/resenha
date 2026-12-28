@@ -262,7 +262,7 @@ export class Grupo extends DurableObject {
     const tokenHash = await sha256(token);
     this.sql.exec('INSERT INTO aparelhos VALUES (?, ?, ?)', tokenHash, achado.membro, agora);
     this.sql.exec('DELETE FROM aparelhos WHERE membro = ? AND rowid NOT IN (SELECT rowid FROM aparelhos WHERE membro = ? ORDER BY rowid DESC LIMIT ?)', achado.membro, achado.membro, MAX_APARELHOS);
-    for (const ws of this.ctx.getWebSockets(achado.membro)) {
+    for (const ws of this.ligados(achado.membro)) {
       try { ws.send(JSON.stringify({ type: 'aparelho-conectado', aparelhos: this.quantosAparelhos(achado.membro) })); } catch {}
     }
     return { convite: this.meta('convite'), nomeGrupo, membro: { id: achado.membro }, token };
@@ -321,7 +321,7 @@ export class Grupo extends DurableObject {
     // Com morador novo a casa cresce: quem está nos quartos anda junto com eles. Quem ficou
     // dentro de um móvel novo ou de um quarto que sumiu volta para o seu quarto.
     const p = this.planta();
-    for (const s of this.ctx.getWebSockets()) {
+    for (const s of this.ligados()) {
       const a = s.deserializeAttachment();
       if (!a.casa || s.readyState !== WebSocket.OPEN) continue;
       let novo = Casa.acompanhar(antes, p, a.casa);
@@ -342,7 +342,7 @@ export class Grupo extends DurableObject {
       this.sql.exec('UPDATE membros SET quarto = ?, decor = ?, mesa = ? WHERE id = ?', n, JSON.stringify(decor), JSON.stringify(mesa), id);
     }
     const zonas = new Map();
-    for (const s of this.ctx.getWebSockets()) {
+    for (const s of this.ligados()) {
       const a = s.deserializeAttachment();
       if (a.casa) zonas.set(s, Casa.zonaEm(this.plantaAntes, a.casa.x, a.casa.y));
       const mudei = trocas.some(([id]) => id === a.membro);
@@ -354,7 +354,7 @@ export class Grupo extends DurableObject {
     this.enviarQuartos();
     // Quem mudou e estava num dos quartos aparece no quarto novo.
     for (const [id, n] of trocas) {
-      for (const s of this.ctx.getWebSockets(id)) {
+      for (const s of this.ligados(id)) {
         if (saiu.includes(zonas.get(s))) this.moverPara(s, s.deserializeAttachment(), Casa.inicio(this.planta(), n));
       }
     }
@@ -479,13 +479,13 @@ export class Grupo extends DurableObject {
 
   cine() {
     const c = JSON.parse(this.meta('cine') || 'null');
-    return c && this.ctx.getWebSockets(c.dono).some((s) => s.readyState === WebSocket.OPEN && this.noCinema(s.deserializeAttachment())) ? c : null;
+    return c && this.ligados(c.dono).some((s) => this.noCinema(s.deserializeAttachment())) ? c : null;
   }
 
   salvarCine(c) {
     this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v', 'cine', JSON.stringify(c));
     this.broadcast({ type: 'cine', cine: c });
-    for (const s of this.ctx.getWebSockets()) {
+    for (const s of this.ligados()) {
       const a = s.deserializeAttachment();
       if (a.stream && a.membro !== c?.dono && this.noCinema(a)) this.cortarTransmissao(s, a);
     }
@@ -529,7 +529,7 @@ export class Grupo extends DurableObject {
   mexerNoCinema(att, msg, negar, admin) {
     if (!this.noCinema(att)) return negar('Chegue no cinema primeiro.');
     const c = this.cine();
-    if (msg.a === 'pegar') return this.minhaVez(att, negar);
+    if (msg.a === 'pegar') return c?.dono === att.membro ? this.salvarCine(c) : this.minhaVez(att, negar);
     if (msg.a === 'largar') return c && (c.dono === att.membro || admin) && this.salvarCine(null);
     if (msg.a !== 'filme' || !this.minhaVez(att, negar)) return;
     const f = msg.filme || {};
@@ -573,7 +573,7 @@ export class Grupo extends DurableObject {
     const p = this.planta();
     if (!Casa.temTv(p, zona)) return this.salvarTv(zona, { ...t, fila: [] }); // tiraram a TV do quarto
     if (!t.tocando && !t.auto) return;
-    const temGente = this.ctx.getWebSockets().some((s) => {
+    const temGente = this.ligados().some((s) => {
       const a = s !== ignorar && s.readyState === WebSocket.OPEN && s.deserializeAttachment();
       return a && a.casa && Casa.zonaEm(p, a.casa.x, a.casa.y) === zona;
     });
@@ -635,7 +635,7 @@ export class Grupo extends DurableObject {
 
     // Um login por pessoa: a conexão antiga é derrubada. Mas quem só está voltando sozinho
     // (rede caiu, celular desbloqueado) não toma o lugar do outro aparelho da pessoa.
-    const antigos = this.ctx.getWebSockets(membroId).filter((s) => s.readyState === WebSocket.OPEN);
+    const antigos = this.ligados(membroId);
     if (url.searchParams.get('volta') && antigos.some((s) => (s.deserializeAttachment().aparelho || null) !== (aparelho || null))) {
       return this.recusar(4001, 'Conectado em outro lugar');
     }
@@ -765,7 +765,7 @@ export class Grupo extends DurableObject {
 
       case 'sinal': {
         // Repasse de offer/answer/ICE para outra pessoa do grupo.
-        for (const alvo of this.ctx.getWebSockets(String(msg.para))) {
+        for (const alvo of this.ligados(String(msg.para))) {
           alvo.send(JSON.stringify({ type: 'sinal', de: eu, dados: msg.dados }));
         }
         return;
@@ -781,6 +781,7 @@ export class Grupo extends DurableObject {
         Object.assign(att, { voz: 'casa', stream: false, casa, mudo: !!msg.mudo, surdo: !!msg.surdo });
         ws.serializeAttachment(att);
         if (!this.noCinema(att)) this.largarCine(eu);
+        else if (this.cine()?.dono === eu) this.broadcast({ type: 'cine', cine: this.cine() }); // caiu e voltou: a vez continua
         this.ocupacaoTv(Casa.zonaEm(p, casa.x, casa.y));
         break;
       }
@@ -847,7 +848,7 @@ export class Grupo extends DurableObject {
       }
 
       case 'quarto-propor': {
-        const alvos = msg.membro === eu ? [] : this.ctx.getWebSockets(String(msg.membro)).filter((s) => s.readyState === WebSocket.OPEN);
+        const alvos = msg.membro === eu ? [] : this.ligados(String(msg.membro));
         if (!alvos.length) return negar('Essa pessoa não está online para aceitar a troca.');
         for (const s of alvos) {
           s.serializeAttachment({ ...s.deserializeAttachment(), troca: eu });
@@ -864,7 +865,7 @@ export class Grupo extends DurableObject {
         if (msg.aceito && this.sql.exec('SELECT 1 FROM membros WHERE id = ?', de).toArray().length) {
           this.mudarQuartos([[eu, this.quartoDe(de)], [de, this.quartoDe(eu)]]);
         }
-        for (const s of this.ctx.getWebSockets(de)) s.send(JSON.stringify({ type: 'troca-resposta', de: eu, aceito: !!msg.aceito }));
+        for (const s of this.ligados(de)) s.send(JSON.stringify({ type: 'troca-resposta', de: eu, aceito: !!msg.aceito }));
         return;
       }
 
@@ -889,14 +890,14 @@ export class Grupo extends DurableObject {
       case 'quarto-bater': {
         const c = this.planta().porId.get('q' + msg.quarto);
         if (!att.casa || !c?.dono || c.dono === eu) return;
-        const donos = this.ctx.getWebSockets(c.dono).filter((s) => s.readyState === WebSocket.OPEN);
+        const donos = this.ligados(c.dono);
         if (!donos.length) return negar('Ninguém atendeu: o dono do quarto não está online.');
         for (const s of donos) s.send(JSON.stringify({ type: 'batida', de: eu }));
         return;
       }
 
       case 'quarto-abrir': // deixa uma pessoa entrar no meu quarto trancado
-        for (const s of this.ctx.getWebSockets(String(msg.membro))) {
+        for (const s of this.ligados(String(msg.membro))) {
           const a = s.deserializeAttachment();
           a.liberado = 'q' + this.quartoDe(eu);
           s.serializeAttachment(a);
@@ -906,7 +907,7 @@ export class Grupo extends DurableObject {
 
       case 'quarto-por-fora': {
         const n = this.quartoDe(eu);
-        for (const s of this.ctx.getWebSockets(String(msg.membro))) {
+        for (const s of this.ligados(String(msg.membro))) {
           const a = s.deserializeAttachment();
           if (a.membro === eu || !a.casa || Casa.zonaEm(this.planta(), a.casa.x, a.casa.y) !== 'q' + n) continue;
           if (a.liberado === 'q' + n) a.liberado = null;
@@ -1043,7 +1044,7 @@ export class Grupo extends DurableObject {
         this.sql.exec('DELETE FROM membro_cargos WHERE membro = ?', alvo);
         this.sql.exec('DELETE FROM aparelhos WHERE membro = ?', alvo);
         this.sql.exec('DELETE FROM codigos WHERE membro = ?', alvo);
-        for (const s of this.ctx.getWebSockets(alvo)) {
+        for (const s of this.ligados(alvo)) {
           try { s.close(4002, 'Expulso do grupo'); } catch {}
         }
         this.broadcast({ type: 'membro-saiu', id: alvo });
@@ -1062,7 +1063,7 @@ export class Grupo extends DurableObject {
         if (att.aparelho) return negar('Desconecte os celulares pelo PC.');
         this.sql.exec('DELETE FROM aparelhos WHERE membro = ?', eu);
         this.sql.exec('DELETE FROM codigos WHERE membro = ?', eu);
-        for (const s of this.ctx.getWebSockets(eu)) {
+        for (const s of this.ligados(eu)) {
           if (s.deserializeAttachment().aparelho) try { s.close(4003, 'Aparelho desconectado'); } catch {}
         }
         return;
@@ -1115,7 +1116,7 @@ export class Grupo extends DurableObject {
   // Só entre quem pode se ouvir, e pacotes pequenos.
   repassarVoz(att, msg) {
     if (!att.voz || typeof msg.d !== 'string' || msg.d.length > 4000) return;
-    for (const alvo of this.ctx.getWebSockets(String(msg.p))) {
+    for (const alvo of this.ligados(String(msg.p))) {
       const a = alvo.deserializeAttachment();
       if (a.voz !== att.voz) continue;
       if (att.voz === 'casa' && !Casa.ouve(this.planta(), att.casa, a.casa)) continue;
@@ -1134,7 +1135,7 @@ export class Grupo extends DurableObject {
     const zona = Casa.zonaEm(p, att.casa.x, att.casa.y);
     if (!p.itens.some((i) => i.t === 'violao' && Casa.zonaEm(p, i.x, i.y) === zona)) return;
     const texto = JSON.stringify({ type: 'corda', id: att.membro, n, v });
-    for (const alvo of this.ctx.getWebSockets()) {
+    for (const alvo of this.ligados()) {
       const a = alvo !== ws && alvo.deserializeAttachment();
       if (a && a.casa && Casa.ouve(this.planta(), att.casa, a.casa)) alvo.send(texto);
     }
@@ -1163,7 +1164,7 @@ export class Grupo extends DurableObject {
   aposMudancaDeAcesso() {
     const estado = this.estado();
     const canais = new Map(this.listarCanais().map((c) => [c.id, c]));
-    for (const s of this.ctx.getWebSockets()) {
+    for (const s of this.ligados()) {
       const a = s.deserializeAttachment();
       let mudou = false;
       if (a.voz && a.voz !== 'casa' && (!canais.has(a.voz) || !podeVerCanal(estado, a.membro, canais.get(a.voz)))) {
@@ -1186,7 +1187,7 @@ export class Grupo extends DurableObject {
   }
 
   enviarCanais(estado = this.estado()) {
-    for (const s of this.ctx.getWebSockets()) {
+    for (const s of this.ligados()) {
       const { membro } = s.deserializeAttachment();
       try { s.send(JSON.stringify({ type: 'canais', canais: this.canaisVisiveis(estado, membro) })); } catch {}
     }
@@ -1226,7 +1227,7 @@ export class Grupo extends DurableObject {
   }
 
   estadoDe(membroId, ignorar) {
-    const ws = this.ctx.getWebSockets(membroId).find((s) => s !== ignorar && s.readyState === WebSocket.OPEN);
+    const ws = this.ligados(membroId).find((s) => s !== ignorar);
     if (!ws) return { online: false, voz: null, mudo: false, surdo: false, stream: false, casa: null, mao: null, status: null };
     const { voz, mudo, surdo, stream, casa = null, mao = null, status = null } = ws.deserializeAttachment();
     return { online: true, voz, mudo, surdo, stream, casa, mao, status };
@@ -1256,16 +1257,23 @@ export class Grupo extends DurableObject {
   // Mensagens de um canal só vão para quem pode ver o canal.
   broadcastCanal(estado, canal, msg) {
     const texto = JSON.stringify(msg);
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.ligados()) {
       const { membro } = ws.deserializeAttachment();
       if (!podeVerCanal(estado, membro, canal)) continue;
       try { ws.send(texto); } catch {}
     }
   }
 
+  // As conexões abertas (de uma pessoa ou de todos). Quem ficou sem internet e voltou deixa a conexão
+  // velha na lista por um tempo, já fechada: mandar algo por ela dá erro e a nova fica sem receber.
+  ligados(membroId) {
+    const todos = membroId === undefined ? this.ctx.getWebSockets() : this.ctx.getWebSockets(membroId);
+    return todos.filter((s) => s.readyState === WebSocket.OPEN);
+  }
+
   broadcast(msg, ignorar) {
     const texto = JSON.stringify(msg);
-    for (const ws of this.ctx.getWebSockets()) {
+    for (const ws of this.ligados()) {
       if (ws === ignorar) continue;
       try { ws.send(texto); } catch {}
     }
